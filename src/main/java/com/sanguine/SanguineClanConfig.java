@@ -54,20 +54,6 @@ public interface SanguineClanConfig extends Config
 	)
 	String moderationSection = "moderation";
 
-	@ConfigItem(
-		keyName = "syncEnabled",
-		name = "Connect to the clan API",
-		description = "Download your slayer task, your rank, the open bounties and the member list from the clan API, and ask it for a new slayer task when you press the button for one."
-			+ " Each request carries your token and the name of the account you are logged in to. Staff also get the clan's records.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		section = apiSection,
-		position = 0
-	)
-	default boolean syncEnabled()
-	{
-		return false;
-	}
-
 	// hidden: members have no reason to change it, and a changed address would receive their token
 	@ConfigItem(
 		keyName = "apiUrl",
@@ -85,7 +71,8 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "apiToken",
 		name = "API token",
-		description = "Your personal token, from /apitoken create in the clan Discord",
+		description = "Your personal token, from /apitoken create in the clan Discord. While one is entered, the plugin contacts the clan API,"
+			+ " sending the token and the name of the account you are logged in to. Clear it to stop.",
 		secret = true,
 		section = apiSection,
 		position = 2

@@ -163,7 +163,6 @@ public class PluginBehaviourTest
 		when(clock.instant()).thenAnswer(call -> now);
 		when(clock.getZone()).thenReturn(ZoneOffset.UTC);
 
-		when(config.syncEnabled()).thenReturn(true);
 		when(config.apiUrl()).thenReturn("https://clan.example");
 		when(config.apiToken()).thenReturn("secret-token");
 		when(config.refreshMinutes()).thenReturn(30);
@@ -320,15 +319,15 @@ public class PluginBehaviourTest
 	}
 
 	@Test
-	public void turningTheConnectionOffEndsTheDownloadInFlightAndForgetsWhatWasDownloaded()
+	public void clearingTheTokenEndsTheDownloadInFlightAndForgetsWhatWasDownloaded()
 	{
 		logInWithData();
 		after(Duration.ofMinutes(30));
 		assertEquals(2, downloads);
 		var inFlight = onDownloaded;
 
-		when(config.syncEnabled()).thenReturn(false);
-		changeSetting("syncEnabled");
+		when(config.apiToken()).thenReturn("");
+		changeSetting("apiToken");
 
 		assertEquals(1, downloadsStopped);
 		assertNull(plugin.buildModel().getOverview());
@@ -338,15 +337,15 @@ public class PluginBehaviourTest
 	}
 
 	@Test
-	public void withDownloadingTurnedOffNothingIsRequestedAndThePanelSaysSo()
+	public void withoutATokenNothingIsRequestedAndThePanelAsksForOne()
 	{
-		when(config.syncEnabled()).thenReturn(false);
+		when(config.apiToken()).thenReturn("");
 
 		logIn();
 		plugin.refreshPressed();
 
 		assertEquals(0, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("turned off"));
+		assertTrue(plugin.buildModel().getNotice().contains("Enter your API token"));
 	}
 
 	@Test
@@ -1254,7 +1253,7 @@ public class PluginBehaviourTest
 	}
 
 	@Test
-	public void aTaskIsOnlyOfferedWhileLoggedInConnectedAndNotDownloading()
+	public void aTaskIsOnlyOfferedWhileLoggedInWithATokenAndNotDownloading()
 	{
 		logInToSlayer(null);
 		assertNotNull(plugin.buildModel().getOverview().getTaskAction());
@@ -1265,11 +1264,11 @@ public class PluginBehaviourTest
 		press(false);
 
 		logIn();
-		when(config.syncEnabled()).thenReturn(false);
+		when(config.apiToken()).thenReturn("");
 		assertNull(plugin.buildModel().getOverview().getTaskAction());
 		press(false);
 
-		when(config.syncEnabled()).thenReturn(true);
+		when(config.apiToken()).thenReturn("secret-token");
 		after(Duration.ofMinutes(30));
 		// the download now on its way could be answered with the task as it was before
 		assertEquals(2, downloads);
