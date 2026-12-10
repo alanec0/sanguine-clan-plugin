@@ -17,27 +17,22 @@ It doesn't do anything in game for you. It only shows clan info.
 
 ## What you get
 
-**Your account.** Points, clan points and a progress bar to your next rank.
+- **Your account:** points, clan points and progress to your next rank.
+- **Slayer task:** the boss you're on, what counts, when your next free task is, tasks
+  completed and skips.
+- **Slayer button:** get a task, get a new one or skip, same as `/slayer` in Discord. It
+  asks before replacing a task, and the new one still gets posted in the slayer channel.
+  Buying skips is Discord only.
+- **Bounties:** every open bounty with the boss, reward, winners left, when it ends and
+  what counts.
+- **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
+  and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
+  points, slayer tasks and alts.
+- **Infoboxes:** one for your task and one for open bounties.
+- **Chat messages:** when a bounty opens or closes and when a new task is free. Only you
+  see them.
 
-**Slayer task.** The boss you're on, what counts for it, when your next free task is, and
-your tasks completed and skips. The button under it does what `/slayer` does in Discord:
-get a task, get a new one once your free one is up, or skip. If you still have a task it
-asks first and tells you what it'll cost. The new task gets posted in the slayer channel
-like normal. Buying skips is still Discord only.
-
-Your task also shows as an infobox, and you can get a chat message when a new task is free.
-
-**Bounties.** Every open bounty with the boss, the reward, how many winners are left, when
-it ends and what counts. There's an infobox while any are open, and you can get a chat
-message when one opens or closes.
-
-**Lookup.** Type a name in the search box, or right-click a name in chat, the clan list or
-your friends list and pick "Sanguine lookup". For a clan member or a registered alt you'll
-see whose account it is, its rank in the in-game clan, points, clan points, slayer tasks
-completed and their other accounts.
-
-The chat messages are only visible to you, and the infoboxes and chat messages can each be
-turned off.
+Infoboxes and chat messages can each be turned off in the settings.
 
 ## What it sends
 
