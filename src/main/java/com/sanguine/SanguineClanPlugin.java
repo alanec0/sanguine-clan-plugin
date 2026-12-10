@@ -229,9 +229,8 @@ public class SanguineClanPlugin extends Plugin
 		{
 			return;
 		}
-		// downloaded data belongs to the address and token it came from, and is dropped when the connection is turned off
-		var dataOutdated = "apiUrl".equals(event.getKey()) || "apiToken".equals(event.getKey())
-			|| ("syncEnabled".equals(event.getKey()) && !config.syncEnabled());
+		// downloaded data belongs to the address and token it came from
+		var dataOutdated = "apiUrl".equals(event.getKey()) || "apiToken".equals(event.getKey());
 		clientThread.invokeLater(() ->
 		{
 			if (dataOutdated)
@@ -336,7 +335,7 @@ public class SanguineClanPlugin extends Plugin
 	{
 		var credentials = credentials();
 		// not during a task request: the download could return first and show the old task
-		if (syncInFlight || rollInFlight || !config.syncEnabled() || settingsProblem() != null || credentials == null)
+		if (syncInFlight || rollInFlight || settingsProblem() != null || credentials == null)
 		{
 			return;
 		}
@@ -438,10 +437,10 @@ public class SanguineClanPlugin extends Plugin
 		refresh();
 	}
 
-	/** Whether the task button is offered: logged in, connected, and the data not known to be stale. */
+	/** Whether the task button is offered: logged in, with a usable token, and the data not known to be stale. */
 	private boolean taskOffered()
 	{
-		return !taskHeld && !syncInFlight && config.syncEnabled() && settingsProblem() == null && credentials() != null;
+		return !taskHeld && !syncInFlight && settingsProblem() == null && credentials() != null;
 	}
 
 	/** Drops the downloaded data and any open lookup, and cancels a download in flight. The request spacing is kept. */
@@ -686,10 +685,6 @@ public class SanguineClanPlugin extends Plugin
 
 	private String notice()
 	{
-		if (!config.syncEnabled())
-		{
-			return "The connection to the clan API is turned off. Turn it on in the plugin settings.";
-		}
 		var problem = settingsProblem();
 		if (problem != null)
 		{
