@@ -15,8 +15,6 @@ It doesn't do anything in game for you. It only shows clan info.
 2. Paste it into **API token** in the plugin settings and turn on **Connect to the clan
    API**.
 
-You need to be a member of the clan to get a token, and it only works on your own accounts.
-
 ## What you get
 
 **Your account.** Points, clan points and a progress bar to your next rank.
