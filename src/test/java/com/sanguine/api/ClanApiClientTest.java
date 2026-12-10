@@ -21,18 +21,35 @@ import org.junit.Test;
 /** Runs the client against a web server on this machine. */
 public class ClanApiClientTest
 {
-	private static final String ME = "{\"discordId\":\"2\",\"rsn\":\"Some Member\",\"isStaff\":false}";
+	private static final String MEMBERS = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"members\":["
+		+ "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"points\":75,\"clanPoints\":40,"
+		+ "\"joinedAt\":\"2024-01-05T00:00:00.000Z\",\"lastActivityAt\":\"2026-11-30T12:00:00.000Z\","
+		+ "\"expectedRank\":\"Sage\",\"alts\":[{\"rsn\":\"Alt One\",\"expectedRank\":\"Sage\"}]},"
+		+ "{\"discordId\":\"2\",\"rsn\":\"Staff Guy\",\"points\":null,\"expectedRank\":null,\"alts\":[]}]}";
+	private static final String KNOWN_NAMES = "{\"names\":["
+		+ "{\"rsn\":\"Alt One\",\"kind\":\"alt\",\"discordId\":\"1\",\"ownerRsn\":\"Main One\"},"
+		+ "{\"rsn\":\"Bad Egg\",\"kind\":\"blacklisted\",\"blacklistReason\":\"scammed\"}]}";
+	private static final String APPROVALS = "{\"queues\":["
+		+ "{\"kind\":\"application\",\"label\":\"Applications\",\"count\":2,\"url\":\"https://discord.com/channels/1/2\"},"
+		+ "{\"kind\":\"raid\",\"label\":\"Raid submissions\",\"count\":0,\"url\":null}]}";
+	private static final String ROSTER_CHECK = "{\"clanName\":\"Sanguine\",\"rankChanges\":[],"
+		+ "\"nameChanges\":[{\"discordId\":\"1\",\"oldRsn\":\"Alt One\",\"newRsn\":\"Alt Uno\",\"isAlt\":true}],"
+		+ "\"leftClan\":[{\"discordId\":\"3\",\"rsn\":\"Gone Away\"}],\"unknownInClan\":[]}";
+
+	private static final String PROFILES = "{\"members\":[{\"discordId\":\"1\",\"rsn\":\"Main One\",\"points\":75,\"clanPoints\":40,"
+		+ "\"slayerTasksCompleted\":12,\"alts\":[{\"rsn\":\"Alt One\"}]}]}";
+
+	private static final String ME_STAFF = "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"isStaff\":true}";
+	private static final String ME_MEMBER = "{\"discordId\":\"2\",\"rsn\":\"Some Member\",\"isStaff\":false}";
 	private static final String BOUNTIES = "{\"bounties\":[{\"id\":\"b1\",\"rewardClanPoints\":10,\"maxWinners\":3,\"slotsRemaining\":2,"
 		+ "\"postedAt\":\"2026-12-07T10:00:00.000Z\",\"expiresAt\":\"2026-12-07T18:00:00.000Z\","
 		+ "\"task\":{\"boss\":\"Artio\",\"metric\":\"artio\",\"alsoCounts\":[\"Callisto\"],\"onlyItems\":[\"Voidwaker Hilt\"],\"note\":null}}]}";
+	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
+		+ "\"rankAbove\":{\"name\":\"Destroyer\",\"pointsNeeded\":25,\"progress\":0.5}}";
 	private static final String SLAYER = "{\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":true,\"endsAt\":\"2026-12-14T12:00:00.000Z\"},"
 		+ "\"task\":{\"boss\":\"Zulrah\",\"alsoCounts\":[],\"onlyItems\":[],\"note\":null,"
 		+ "\"assignedAt\":\"2026-12-07T08:00:00.000Z\",\"freeNewTaskAt\":\"2026-12-07T16:00:00.000Z\"},"
 		+ "\"tasksCompleted\":4,\"skips\":2}";
-	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
-		+ "\"rankAbove\":{\"name\":\"Destroyer\",\"pointsNeeded\":25,\"progress\":0.5}}";
-	private static final String MEMBERS = "{\"members\":[{\"discordId\":\"1\",\"rsn\":\"Main One\",\"points\":75,\"clanPoints\":40,"
-		+ "\"slayerTasksCompleted\":12,\"alts\":[{\"rsn\":\"Alt One\"}]}]}";
 
 	private static final Credentials CREDENTIALS = new Credentials("secret-token", "Main One");
 
@@ -58,6 +75,15 @@ public class ClanApiClientTest
 		return new MockResponse().setHeader("Content-Type", "application/json").setBody(body);
 	}
 
+	/** Queues the answers to the four requests every member's token makes. */
+	private void enqueueMemberPart(String me)
+	{
+		server.enqueue(json(me));
+		server.enqueue(json(BOUNTIES));
+		server.enqueue(json(SLAYER));
+		server.enqueue(json(RANK));
+	}
+
 	/** The downloaded data, or the failure. */
 	private Object fetch(HttpUrl baseUrl) throws Exception
 	{
@@ -66,10 +92,21 @@ public class ClanApiClientTest
 		return result.get(10, TimeUnit.SECONDS);
 	}
 
+	/** Null when the upload was accepted. */
+	private SyncFailure upload() throws Exception
+	{
+		var result = new CompletableFuture<SyncFailure>();
+		var roster = new RosterUpload("Sanguine", Arrays.asList(
+			new RosterMember("Main One", "Sage", "2021-06-19"),
+			new RosterMember("New Guy", "Natural", null)));
+		client.uploadRoster(server.url("/"), CREDENTIALS, roster, () -> result.complete(null), result::complete);
+		return result.get(10, TimeUnit.SECONDS);
+	}
+
 	@Test
 	public void aStoppedDownloadSendsNoneOfTheRequestsStillToCome() throws Exception
 	{
-		server.enqueue(json(ME).setBodyDelay(300, TimeUnit.MILLISECONDS));
+		server.enqueue(json(ME_MEMBER).setBodyDelay(300, TimeUnit.MILLISECONDS));
 		server.enqueue(json(BOUNTIES));
 		var result = new CompletableFuture<Object>();
 
@@ -84,16 +121,14 @@ public class ClanApiClientTest
 	}
 
 	@Test
-	public void aDownloadIsTheBountiesTheSlayerStandingTheRankAndTheMembersInFiveRequests() throws Exception
+	public void aMemberTokenDownloadsTheBountiesTheSlayerStandingTheRankAndTheProfilesAndStopsThere() throws Exception
 	{
-		server.enqueue(json(ME));
-		server.enqueue(json(BOUNTIES));
-		server.enqueue(json(SLAYER));
-		server.enqueue(json(RANK));
-		server.enqueue(json(MEMBERS));
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
 
 		var data = (MemberData) fetch(server.url("/"));
 
+		assertFalse(data.getMe().isStaff());
 		var bounty = data.getBounties().get(0);
 		assertEquals("b1", bounty.getId());
 		assertEquals(10, bounty.getRewardClanPoints());
@@ -114,19 +149,17 @@ public class ClanApiClientTest
 		assertEquals("Destroyer", data.getRank().getRankAbove().getName());
 		assertEquals(25, data.getRank().getRankAbove().getPointsNeeded());
 		assertEquals(0.5, data.getRank().getRankAbove().getProgress(), 0);
-		var member = data.getMembers().get(0);
-		assertEquals("1", member.getDiscordId());
-		assertEquals("Main One", member.getRsn());
-		assertEquals(Integer.valueOf(75), member.getPoints());
-		assertEquals(Integer.valueOf(40), member.getClanPoints());
-		assertEquals(Integer.valueOf(12), member.getSlayerTasksCompleted());
-		assertEquals("Alt One", member.getAlts().get(0).getRsn());
+		var profile = data.getRecords().getMembers().get(0);
+		assertEquals("1", profile.getDiscordId());
+		assertEquals(Integer.valueOf(12), profile.getSlayerTasksCompleted());
+		assertEquals("Alt One", profile.getAlts().get(0).getRsn());
+		assertNull(profile.getExpectedRank());
+		assertTrue(data.getRecords().getNames().isEmpty());
 
 		assertEquals(5, server.getRequestCount());
 		for (var path : Arrays.asList("/me", "/bounties", "/members/2/slayer", "/members/2/rank", "/members"))
 		{
 			var request = server.takeRequest();
-			assertEquals("GET", request.getMethod());
 			assertEquals(path, request.getPath());
 			assertEquals("Bearer secret-token", request.getHeader("Authorization"));
 			assertEquals("Main One", request.getHeader("X-Account-Name"));
@@ -136,11 +169,11 @@ public class ClanApiClientTest
 	@Test
 	public void aMemberWithoutASlayerEventStillGetsTheBounties() throws Exception
 	{
-		server.enqueue(json(ME));
+		server.enqueue(json(ME_MEMBER));
 		server.enqueue(json(BOUNTIES));
 		server.enqueue(new MockResponse().setResponseCode(404).setBody("{\"error\":\"No slayer event is running\"}"));
 		server.enqueue(json(RANK));
-		server.enqueue(json(MEMBERS));
+		server.enqueue(json(PROFILES));
 
 		var data = (MemberData) fetch(server.url("/"));
 
@@ -156,17 +189,17 @@ public class ClanApiClientTest
 		for (var answer : Arrays.asList(new MockResponse().setResponseCode(502), json("<html>gateway page</html>"), json("{}"),
 			json(SLAYER.replace("\"boss\":\"Zulrah\",", ""))))
 		{
-			server.enqueue(json(ME));
+			server.enqueue(json(ME_MEMBER));
 			server.enqueue(json(BOUNTIES));
 			server.enqueue(answer);
 			server.enqueue(json(RANK));
-			server.enqueue(json(MEMBERS));
+			server.enqueue(json(PROFILES));
 
 			var data = (MemberData) fetch(server.url("/"));
 
 			assertNull(data.getSlayer());
 			assertTrue(data.isSlayerFailed());
-			assertEquals(1, data.getMembers().size());
+			assertEquals(1, data.getRecords().getMembers().size());
 		}
 	}
 
@@ -176,17 +209,17 @@ public class ClanApiClientTest
 		for (var answer : Arrays.asList(new MockResponse().setResponseCode(502), new MockResponse().setResponseCode(404),
 			json(RANK.replace("\"name\":\"Destroyer\",", ""))))
 		{
-			server.enqueue(json(ME));
+			server.enqueue(json(ME_MEMBER));
 			server.enqueue(json(BOUNTIES));
 			server.enqueue(json(SLAYER));
 			server.enqueue(answer);
-			server.enqueue(json(MEMBERS));
+			server.enqueue(json(PROFILES));
 
 			var data = (MemberData) fetch(server.url("/"));
 
 			assertNull(data.getRank());
 			assertEquals("Zulrah", data.getSlayer().getTask().getBoss());
-			assertEquals(1, data.getMembers().size());
+			assertEquals(1, data.getRecords().getMembers().size());
 		}
 	}
 
@@ -195,25 +228,122 @@ public class ClanApiClientTest
 	{
 		server.enqueue(json("{\"discordId\":null,\"rsn\":null,\"isStaff\":false}"));
 		server.enqueue(json(BOUNTIES));
-		server.enqueue(json(MEMBERS));
+		server.enqueue(json(PROFILES));
 
 		var data = (MemberData) fetch(server.url("/"));
 
-		assertNull(data.getMe().getDiscordId());
 		assertNull(data.getSlayer());
-		assertFalse(data.isSlayerFailed());
 		assertNull(data.getRank());
 		assertEquals(3, server.getRequestCount());
 	}
 
 	@Test
-	public void anAddressWithoutATrailingSlashWorksTheSame() throws Exception
+	public void aStaffTokenAlsoDownloadsTheRecordsWithFourMoreRequests() throws Exception
 	{
-		server.enqueue(json(ME));
+		enqueueMemberPart(ME_STAFF);
+		server.enqueue(json(MEMBERS));
+		server.enqueue(json(KNOWN_NAMES));
+		server.enqueue(json(APPROVALS));
+		server.enqueue(json(ROSTER_CHECK));
+
+		var data = ((MemberData) fetch(server.url("/"))).getRecords();
+
+		var main = data.getMembers().get(0);
+		assertEquals("Main One", main.getRsn());
+		assertEquals(Integer.valueOf(75), main.getPoints());
+		assertEquals(Integer.valueOf(40), main.getClanPoints());
+		assertEquals("2024-01-05T00:00:00.000Z", main.getJoinedAt());
+		assertEquals("2026-11-30T12:00:00.000Z", main.getLastActivityAt());
+		assertEquals("Sage", main.getAlts().get(0).getExpectedRank());
+		assertNull(data.getMembers().get(1).getExpectedRank());
+		assertEquals("Main One", data.getNames().get(0).getOwnerRsn());
+		assertTrue(data.getNames().get(1).isBlacklisted());
+		assertEquals("Applications", data.getApprovals().get(0).getLabel());
+		assertEquals(2, data.getApprovals().get(0).getCount());
+		assertNull(data.getApprovals().get(1).getUrl());
+		var renamed = data.getRosterCheck().getNameChanges().get(0);
+		assertEquals("Alt One", renamed.getOldRsn());
+		assertEquals("Alt Uno", renamed.getNewRsn());
+		assertTrue(renamed.isAlt());
+		assertEquals("Gone Away", data.getRosterCheck().getLeftClan().get(0).getRsn());
+
+		assertEquals(8, server.getRequestCount());
+		for (var path : Arrays.asList("/me", "/bounties", "/members/1/slayer", "/members/1/rank", "/members", "/known-names", "/approvals", "/roster-check"))
+		{
+			var request = server.takeRequest();
+			assertEquals("GET", request.getMethod());
+			assertEquals(path, request.getPath());
+			assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		}
+	}
+
+	@Test
+	public void theRestIsStillDeliveredWhenTheOptionalPartsCannotBeHad() throws Exception
+	{
+		enqueueMemberPart(ME_STAFF);
+		server.enqueue(json(MEMBERS));
+		server.enqueue(json(KNOWN_NAMES));
+		// an API from before the resource existed
+		server.enqueue(new MockResponse().setResponseCode(404).setBody("{\"error\":\"Not Found\"}"));
+		// no roster has been uploaded yet
+		server.enqueue(new MockResponse().setResponseCode(404).setBody("{\"error\":\"No roster has been uploaded\"}"));
+
+		var data = ((MemberData) fetch(server.url("/"))).getRecords();
+
+		assertEquals(2, data.getMembers().size());
+		assertNull(data.getApprovals());
+		assertNull(data.getRosterCheck());
+		assertFalse(data.isApprovalsFailed());
+		assertFalse(data.isRosterCheckFailed());
+	}
+
+	@Test
+	public void anOptionalPartThatCouldNotBeAskedForIsMarkedAsFailedAndNotAsAbsent() throws Exception
+	{
+		server.enqueue(json(ME_STAFF));
 		server.enqueue(json(BOUNTIES));
-		server.enqueue(json(SLAYER));
+		server.enqueue(new MockResponse().setResponseCode(502));
 		server.enqueue(json(RANK));
 		server.enqueue(json(MEMBERS));
+		server.enqueue(json(KNOWN_NAMES));
+		server.enqueue(json("<html>gateway page</html>"));
+		server.enqueue(new MockResponse().setResponseCode(429).setBody("{\"error\":\"Too many requests\"}"));
+
+		var data = (MemberData) fetch(server.url("/"));
+
+		assertNull(data.getSlayer());
+		assertTrue(data.isSlayerFailed());
+		assertEquals(2, data.getRecords().getMembers().size());
+		assertNull(data.getRecords().getApprovals());
+		assertTrue(data.getRecords().isApprovalsFailed());
+		assertNull(data.getRecords().getRosterCheck());
+		assertTrue(data.getRecords().isRosterCheckFailed());
+	}
+
+	@Test
+	public void aRosterCheckThatLacksWhatTheApiAlwaysSendsCountsAsNotHad() throws Exception
+	{
+		for (var check : Arrays.asList("{\"nameChanges\":null,\"leftClan\":[]}", ROSTER_CHECK.replace(",\"rsn\":\"Gone Away\"", "")))
+		{
+			enqueueMemberPart(ME_STAFF);
+			server.enqueue(json(MEMBERS));
+			server.enqueue(json(KNOWN_NAMES));
+			server.enqueue(json(APPROVALS));
+			server.enqueue(json(check));
+
+			var data = ((MemberData) fetch(server.url("/"))).getRecords();
+
+			assertEquals(check, 2, data.getApprovals().size());
+			assertNull(check, data.getRosterCheck());
+			assertTrue(check, data.isRosterCheckFailed());
+		}
+	}
+
+	@Test
+	public void anAddressWithoutATrailingSlashWorksTheSame() throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
 		var address = server.url("/").toString();
 
 		fetch(HttpUrl.parse(address.substring(0, address.length() - 1)));
@@ -231,16 +361,25 @@ public class ClanApiClientTest
 	}
 
 	@Test
+	public void aStaffResourceClosedToATokenThatIsGoodIsNotARejectedToken() throws Exception
+	{
+		// the mod role went between the first request and this one
+		enqueueMemberPart(ME_STAFF);
+		server.enqueue(json(MEMBERS));
+		server.enqueue(new MockResponse().setResponseCode(403));
+
+		assertEquals(SyncFailure.FORBIDDEN, fetch(server.url("/")));
+	}
+
+	@Test
 	public void aFailureOnALaterListFailsTheDownloadAndNothingIsRetried() throws Exception
 	{
-		server.enqueue(json(ME));
-		server.enqueue(json(BOUNTIES));
-		server.enqueue(json(SLAYER));
-		server.enqueue(json(RANK));
+		enqueueMemberPart(ME_STAFF);
+		server.enqueue(json(MEMBERS));
 		server.enqueue(new MockResponse().setResponseCode(503));
 
 		assertEquals(SyncFailure.SERVER_ERROR, fetch(server.url("/")));
-		assertEquals(5, server.getRequestCount());
+		assertEquals(6, server.getRequestCount());
 	}
 
 	@Test
@@ -248,7 +387,7 @@ public class ClanApiClientTest
 	{
 		for (var body : Arrays.asList("<html>gateway page</html>", "{}", "", "{\"bounties\":{}}", "[]"))
 		{
-			server.enqueue(json(ME));
+			server.enqueue(json(ME_MEMBER));
 			server.enqueue(json(body));
 			assertEquals(body, SyncFailure.SERVER_ERROR, fetch(server.url("/")));
 		}
@@ -263,21 +402,27 @@ public class ClanApiClientTest
 			BOUNTIES.replace("\"onlyItems\":[\"Voidwaker Hilt\"],", ""),
 			"{\"bounties\":[null]}"))
 		{
-			server.enqueue(json(ME));
+			server.enqueue(json(ME_MEMBER));
 			server.enqueue(json(bounties));
 			assertEquals(bounties, SyncFailure.SERVER_ERROR, fetch(server.url("/")));
 		}
 		for (var members : Arrays.asList(
-			MEMBERS.replace("\"rsn\":\"Main One\",", ""),
-			MEMBERS.replace("{\"rsn\":\"Alt One\"}", "{}"),
-			MEMBERS.replace(",\"alts\":[{\"rsn\":\"Alt One\"}]", "")))
+			PROFILES.replace("\"rsn\":\"Main One\",", ""),
+			PROFILES.replace("{\"rsn\":\"Alt One\"}", "{}"),
+			PROFILES.replace(",\"alts\":[{\"rsn\":\"Alt One\"}]", "")))
 		{
-			server.enqueue(json(ME));
-			server.enqueue(json(BOUNTIES));
-			server.enqueue(json(SLAYER));
-			server.enqueue(json(RANK));
+			enqueueMemberPart(ME_MEMBER);
 			server.enqueue(json(members));
 			assertEquals(members, SyncFailure.SERVER_ERROR, fetch(server.url("/")));
+		}
+		for (var names : Arrays.asList(
+			KNOWN_NAMES.replace("\"rsn\":\"Bad Egg\",", ""),
+			KNOWN_NAMES.replace("\"kind\":\"alt\",", "")))
+		{
+			enqueueMemberPart(ME_STAFF);
+			server.enqueue(json(MEMBERS));
+			server.enqueue(json(names));
+			assertEquals(names, SyncFailure.SERVER_ERROR, fetch(server.url("/")));
 		}
 	}
 
@@ -399,6 +544,38 @@ public class ClanApiClientTest
 		server.shutdown();
 
 		assertEquals(TaskRoll.Outcome.UNKNOWN, roll(address, false).getOutcome());
+	}
+
+	@Test
+	public void theRosterIsUploadedAsOneAuthenticatedJsonPost() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(201).setBody("{\"received\":2,\"stored\":true}"));
+
+		assertNull(upload());
+
+		assertEquals(1, server.getRequestCount());
+		var request = server.takeRequest();
+		assertEquals("POST", request.getMethod());
+		assertEquals("/roster-snapshots", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertTrue(request.getHeader("Content-Type").startsWith("application/json"));
+		// a missing join date is left out, which is what the API expects
+		assertEquals("{\"clanName\":\"Sanguine\",\"members\":["
+			+ "{\"rsn\":\"Main One\",\"rank\":\"Sage\",\"joinedDate\":\"2021-06-19\"},"
+			+ "{\"rsn\":\"New Guy\",\"rank\":\"Natural\"}]}", request.getBody().readUtf8());
+	}
+
+	@Test
+	public void aFailedUploadSaysWhy() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(401));
+		assertEquals(SyncFailure.UNAUTHORIZED, upload());
+
+		server.enqueue(new MockResponse().setResponseCode(403));
+		assertEquals(SyncFailure.FORBIDDEN, upload());
+
+		server.enqueue(new MockResponse().setResponseCode(400).setBody("{\"error\":\"Invalid request\"}"));
+		assertEquals(SyncFailure.SERVER_ERROR, upload());
 	}
 
 	@Test

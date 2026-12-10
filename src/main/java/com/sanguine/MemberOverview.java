@@ -170,7 +170,7 @@ class MemberOverview
 	private static List<Stat> stats(MemberData data)
 	{
 		var stats = new ArrayList<Stat>();
-		for (var member : data.getMembers())
+		for (var member : data.getRecords().getMembers())
 		{
 			if (member.getDiscordId() != null && member.getDiscordId().equals(data.getMe().getDiscordId()) && member.getPoints() != null)
 			{

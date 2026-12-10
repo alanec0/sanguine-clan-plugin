@@ -1,9 +1,16 @@
 package com.sanguine;
 
+import com.sanguine.api.ApiApprovalQueue;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Objects;
@@ -24,6 +31,9 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.ui.components.ProgressBar;
+import net.runelite.client.ui.components.materialtabs.MaterialTab;
+import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
+import net.runelite.client.util.LinkBrowser;
 
 class SanguineClanPanel extends PluginPanel
 {
@@ -36,9 +46,22 @@ class SanguineClanPanel extends PluginPanel
 	private static final int BLOCK_WIDTH = CONTENT_WIDTH - 2 * BLOCK_PADDING;
 
 	private final JLabel dataLabel = new JLabel();
+	private final JLabel uploadLabel = new JLabel();
 	private final JLabel noticeLabel = new JLabel();
 	private final IconTextField lookupField = new IconTextField();
-	private final JPanel content = new JPanel(new DynamicGridLayout(0, 1, 0, 6));
+	private final JPanel header;
+	private final JPanel clan = tabContent();
+	private final JPanel now = tabContent();
+	private final JPanel ranks = tabContent();
+	private final JPanel roster = tabContent();
+	// what every member sees, or the staff tools; the choice is only offered to staff
+	private final MaterialTabGroup views;
+	private final MaterialTab clanTab;
+	private final MaterialTab staffTab;
+	private final MaterialTabGroup staffTabs;
+	private final MaterialTab nowTab;
+	private final MaterialTab ranksTab;
+	private final MaterialTab rosterTab;
 	private final Consumer<MemberOverview.TaskAction> onTask;
 	private final SpriteManager spriteManager;
 
@@ -63,6 +86,8 @@ class SanguineClanPanel extends PluginPanel
 
 		dataLabel.setFont(FontManager.getRunescapeSmallFont());
 		dataLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		uploadLabel.setFont(FontManager.getRunescapeSmallFont());
+		uploadLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		noticeLabel.setFont(FontManager.getRunescapeSmallFont());
 		noticeLabel.setForeground(ColorScheme.BRAND_ORANGE);
 
@@ -76,10 +101,14 @@ class SanguineClanPanel extends PluginPanel
 		lookupField.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		lookupField.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
 		lookupField.setToolTipText("Type an in-game name and press Enter to look a clan member up");
-		lookupField.addActionListener(e -> onLookup.accept(lookupField.getText()));
+		lookupField.addActionListener(e ->
+		{
+			showLookup();
+			onLookup.accept(lookupField.getText());
+		});
 		lookupField.addClearListener(() -> onLookup.accept(""));
 
-		var header = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
+		header = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 		header.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		header.add(title);
 		header.add(dataLabel);
@@ -87,11 +116,59 @@ class SanguineClanPanel extends PluginPanel
 		header.add(refresh);
 		header.add(lookupField);
 
-		content.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		var display = display();
+		views = new MaterialTabGroup(display);
+
+		var staffHeader = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
+		staffHeader.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		staffHeader.add(uploadLabel);
+		var staffDisplay = display();
+		staffTabs = new MaterialTabGroup(staffDisplay);
+		// no gap between the tabs: three titles with a count each only just fit the panel
+		staffTabs.setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
+		staffHeader.add(staffTabs);
+		var staff = new JPanel(new BorderLayout(0, 8));
+		staff.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		staff.add(staffHeader, BorderLayout.NORTH);
+		staff.add(staffDisplay, BorderLayout.CENTER);
+
+		clanTab = tab(views, "Clan", clan);
+		staffTab = tab(views, "Staff", staff);
+		nowTab = tab(staffTabs, "Now", now);
+		ranksTab = tab(staffTabs, "Ranks", ranks);
+		rosterTab = tab(staffTabs, "Roster", roster);
+		views.select(clanTab);
+		staffTabs.select(nowTab);
 
 		add(header, BorderLayout.NORTH);
-		add(content, BorderLayout.CENTER);
+		add(display, BorderLayout.CENTER);
 		setModel(PanelModel.builder().build());
+	}
+
+	/** Where a tab group puts the content of its selected tab. */
+	private static JPanel display()
+	{
+		var display = new JPanel(new BorderLayout());
+		display.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		return display;
+	}
+
+	private static MaterialTab tab(MaterialTabGroup group, String name, JPanel content)
+	{
+		var tab = new MaterialTab(name, group, content);
+		tab.setFont(FontManager.getRunescapeSmallFont());
+		group.addTab(tab);
+		return tab;
+	}
+
+	/** Brings the lookup result to the front: for staff it is on a tab of the staff view. */
+	void showLookup()
+	{
+		if (views.getParent() != null)
+		{
+			views.select(staffTab);
+			staffTabs.select(nowTab);
+		}
 	}
 
 	void setModel(PanelModel model)
@@ -108,40 +185,35 @@ class SanguineClanPanel extends PluginPanel
 			lookupField.setText(lookupQuery);
 		}
 
-		content.removeAll();
-		if (lookup != null)
+		clan.removeAll();
+		if (lookup != null && !model.isStaff())
 		{
-			addLookup(lookup, model.getLookupRankIcon());
+			addLookup(clan, lookup, model.getLookupRankIcon());
 		}
 		var overview = model.getOverview();
 		if (overview == null)
 		{
-			content.add(wrapped("Your slayer task and the clan's bounties show here once they are downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			clan.add(wrapped("Your slayer task and the clan's bounties show here once they are downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 		}
 		else
 		{
 			addOverview(overview, model);
 		}
+		clanTab.setText(tabTitle("Clan", overview == null ? 0 : overview.getBounties().size()));
+
+		// taken out for a member, not hidden: the layout gives a hidden component its row all the same
+		if (model.isStaff())
+		{
+			header.add(views);
+			staffTab.setText(tabTitle("Staff", setStaffModel(model)));
+		}
+		else
+		{
+			header.remove(views);
+			views.select(clanTab);
+		}
 		revalidate();
 		repaint();
-	}
-
-	private void addLookup(MemberLookup lookup, BufferedImage rankIcon)
-	{
-		content.add(header("Lookup"));
-		var block = block();
-		var name = line(lookup.getName(), Color.WHITE);
-		if (rankIcon != null)
-		{
-			name.setIcon(new ImageIcon(rankIcon));
-		}
-		block.add(name);
-		block.add(line(lookup.getSummary(), lookup.isMember() ? ColorScheme.PROGRESS_COMPLETE_COLOR : ColorScheme.LIGHT_GRAY_COLOR));
-		for (var detail : lookup.getDetails())
-		{
-			block.add(wrapped(detail, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH));
-		}
-		content.add(block);
 	}
 
 	private void addOverview(MemberOverview overview, PanelModel model)
@@ -153,7 +225,7 @@ class SanguineClanPanel extends PluginPanel
 			{
 				account.setIcon(new ImageIcon(model.getRankIcon()));
 			}
-			content.add(account);
+			clan.add(account);
 			var block = block();
 			if (!overview.getStats().isEmpty())
 			{
@@ -168,10 +240,10 @@ class SanguineClanPanel extends PluginPanel
 			{
 				block.add(line(overview.getRank(), ColorScheme.LIGHT_GRAY_COLOR));
 			}
-			content.add(block);
+			clan.add(block);
 		}
 
-		content.add(header("Slayer task"));
+		clan.add(header("Slayer task"));
 		// the task, the notes and the button share one block
 		var slayer = overview.getSlayerTask() != null ? card(overview.getSlayerTask()) : block();
 		for (var note : overview.getSlayerNotes())
@@ -186,17 +258,253 @@ class SanguineClanPanel extends PluginPanel
 		{
 			slayer.add(taskButton(overview.getTaskAction(), model.isTaskBusy()));
 		}
-		content.add(slayer);
+		clan.add(slayer);
 
-		content.add(header("Bounties (" + overview.getBounties().size() + ")"));
+		clan.add(header("Bounties", overview.getBounties().size()));
 		for (var bounty : overview.getBounties())
 		{
-			content.add(card(bounty));
+			clan.add(card(bounty));
 		}
 		if (overview.getBounties().isEmpty())
 		{
-			content.add(wrapped("No open bounties.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			clan.add(wrapped("No open bounties.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 		}
+	}
+
+	/** Fills the staff tabs and returns how much on them needs doing. */
+	private int setStaffModel(PanelModel model)
+	{
+		setWrapped(uploadLabel, model.getUploadLine(), CONTENT_WIDTH);
+		uploadLabel.setVisible(model.getUploadLine() != null);
+
+		now.removeAll();
+		ranks.removeAll();
+		roster.removeAll();
+		var waiting = 0;
+		var rankWork = 0;
+		var rosterWork = 0;
+
+		if (model.getLookup() != null)
+		{
+			addLookup(now, model.getLookup(), model.getLookupRankIcon());
+		}
+		if (model.getApprovals() != null && !model.getApprovals().isEmpty())
+		{
+			waiting = model.getApprovals().stream().mapToInt(ApiApprovalQueue::getCount).sum();
+			addApprovals(model.getApprovals(), waiting);
+		}
+		addGuests(model.getGuests());
+
+		var report = model.getRoster();
+		if (report == null)
+		{
+			ranks.add(header("Clan ranks"));
+			ranks.add(wrapped(model.getRosterNote(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			roster.add(header("Clan roster"));
+			roster.add(wrapped(model.getRosterNote(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+		}
+		else
+		{
+			rankWork = report.getRankMismatches().size() + report.getBlacklistedInClan().size();
+			rosterWork = report.getNameChanges().size() + report.getLeftClan().size() + report.getUnknownInClan().size();
+			addRanks(report);
+			addRoster(report);
+			if (model.getInactive() != null)
+			{
+				addInactive(model.getInactive(), model.getInactiveDays());
+			}
+		}
+
+		nowTab.setText(tabTitle("Now", waiting));
+		ranksTab.setText(tabTitle("Ranks", rankWork));
+		rosterTab.setText(tabTitle("Roster", rosterWork));
+		return waiting + rankWork + rosterWork;
+	}
+
+	/** The count is of what needs doing; standing lists such as the quiet members are left out. */
+	private static String tabTitle(String name, int count)
+	{
+		return count == 0 ? name : name + " " + (count > 99 ? "99+" : count);
+	}
+
+	private static void addLookup(JPanel tab, MemberLookup lookup, BufferedImage rankIcon)
+	{
+		tab.add(header("Lookup"));
+		var block = block();
+		var name = line(lookup.getName(), Color.WHITE);
+		if (rankIcon != null)
+		{
+			name.setIcon(new ImageIcon(rankIcon));
+		}
+		block.add(name);
+		block.add(line(lookup.getSummary(), standingColor(lookup.getStanding(), lookup.isBlacklisted())));
+		for (var detail : lookup.getDetails())
+		{
+			block.add(wrapped(detail, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH));
+		}
+		tab.add(block);
+	}
+
+	private void addApprovals(List<ApiApprovalQueue> queues, int total)
+	{
+		now.add(header("Waiting on staff", total));
+		for (var queue : queues)
+		{
+			var row = block();
+			row.setLayout(new BorderLayout(4, 0));
+			row.add(line(queue.getLabel(), Color.WHITE), BorderLayout.CENTER);
+			row.add(line(String.valueOf(queue.getCount()),
+				queue.getCount() > 0 ? ColorScheme.PROGRESS_INPROGRESS_COLOR : ColorScheme.LIGHT_GRAY_COLOR), BorderLayout.EAST);
+
+			var url = queue.getUrl();
+			// the address comes from the API, so only ever open a web page
+			if (url != null && url.startsWith("https://"))
+			{
+				row.setToolTipText("Open in the browser");
+				row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+				row.addMouseListener(new MouseAdapter()
+				{
+					@Override
+					public void mousePressed(MouseEvent e)
+					{
+						LinkBrowser.browse(url);
+					}
+				});
+			}
+			now.add(row);
+		}
+	}
+
+	private void addGuests(List<GuestEntry> guests)
+	{
+		if (guests == null)
+		{
+			now.add(header("Guests in clan chat"));
+			now.add(wrapped("Not in the clan chat.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			return;
+		}
+		now.add(header("Guests in clan chat", guests.size()));
+		for (var guest : guests)
+		{
+			var name = guest.getWorld() > 0 ? guest.getName() + "  (W" + guest.getWorld() + ")" : guest.getName();
+			now.add(row(name, null, guest.describe(), standingColor(guest.getStanding(), guest.isBlacklisted())));
+		}
+	}
+
+	private void addRanks(RosterReport report)
+	{
+		var mismatches = report.getRankMismatches();
+		var rankHeader = new JPanel(new BorderLayout(4, 0));
+		rankHeader.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		var rankTitle = header("Rank changes", mismatches.size());
+		// the spacing moves to the row, so the button is not stretched over it
+		rankHeader.setBorder(rankTitle.getBorder());
+		rankTitle.setBorder(null);
+		rankHeader.add(rankTitle, BorderLayout.CENTER);
+		if (!mismatches.isEmpty())
+		{
+			var copy = new JButton("Copy");
+			copy.setFocusable(false);
+			copy.setFont(FontManager.getRunescapeSmallFont());
+			copy.setToolTipText("Copy the rank changes as text");
+			copy.addActionListener(e ->
+			{
+				Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(report.rankChangesAsText()), null);
+				copy.setText("Copied");
+			});
+			rankHeader.add(copy, BorderLayout.EAST);
+		}
+		ranks.add(rankHeader);
+		for (var mismatch : mismatches)
+		{
+			var altOf = mismatch.getAltOf() == null ? null : "Alt of " + mismatch.getAltOf();
+			ranks.add(row(mismatch.getName(), altOf, mismatch.change(), ColorScheme.PROGRESS_INPROGRESS_COLOR));
+		}
+
+		if (!report.getBlacklistedInClan().isEmpty())
+		{
+			ranks.add(header("Blacklisted, in the clan", report.getBlacklistedInClan().size()));
+			for (var blacklisted : report.getBlacklistedInClan())
+			{
+				var reason = blacklisted.getReason().isEmpty() ? "On the blacklist" : blacklisted.getReason();
+				ranks.add(row(blacklisted.getName(), null, reason, ColorScheme.PROGRESS_ERROR_COLOR));
+			}
+		}
+	}
+
+	private void addRoster(RosterReport report)
+	{
+		if (report.isUnchecked())
+		{
+			roster.add(header("Roster check"));
+			roster.add(wrapped("Could not be loaded. Until it is, accounts that changed name or left the clan are listed"
+				+ " as unrecorded or as not in the clan.", ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
+		}
+
+		if (!report.getNameChanges().isEmpty())
+		{
+			roster.add(header("Probable name changes", report.getNameChanges().size()));
+			for (var change : report.getNameChanges())
+			{
+				var recordedAs = "Recorded as " + change.getOldName() + (change.isAlt() ? " (alt)" : "");
+				roster.add(row(change.getNewName(), null, recordedAs, ColorScheme.PROGRESS_INPROGRESS_COLOR));
+			}
+		}
+
+		if (!report.getLeftClan().isEmpty())
+		{
+			roster.add(header("Left the clan, still verified", report.getLeftClan().size()));
+			for (var name : report.getLeftClan())
+			{
+				roster.add(row(name, null, "Was in the in-game clan before", ColorScheme.BRAND_ORANGE));
+			}
+		}
+
+		roster.add(header("In the clan, unrecorded", report.getUnknownInClan().size()));
+		for (var name : report.getUnknownInClan())
+		{
+			roster.add(row(name, null, "No verified member has this name", ColorScheme.BRAND_ORANGE));
+		}
+
+		roster.add(header("Verified, not in the clan", report.getMissingFromClan().size()));
+		for (var name : report.getMissingFromClan())
+		{
+			roster.add(row(name, null, "Main account is not in the in-game clan", ColorScheme.LIGHT_GRAY_COLOR));
+		}
+	}
+
+	private void addInactive(List<Inactivity.Entry> inactive, int days)
+	{
+		roster.add(header("Quiet for " + days + "+ days", inactive.size()));
+		for (var entry : inactive)
+		{
+			roster.add(row(entry.getName(), null, entry.describe(), ColorScheme.LIGHT_GRAY_COLOR));
+		}
+	}
+
+	private static Color standingColor(Standing standing, boolean blacklisted)
+	{
+		if (blacklisted)
+		{
+			return ColorScheme.PROGRESS_ERROR_COLOR;
+		}
+		switch (standing)
+		{
+			case MEMBER:
+			case ALT:
+				return ColorScheme.PROGRESS_COMPLETE_COLOR;
+			case APPLICANT:
+				return ColorScheme.PROGRESS_INPROGRESS_COLOR;
+			case UNKNOWN:
+				return ColorScheme.BRAND_ORANGE;
+			default:
+				return ColorScheme.LIGHT_GRAY_COLOR;
+		}
+	}
+
+	private static JLabel header(String title, int count)
+	{
+		return header(title + " (" + count + ")");
 	}
 
 	/** Asks for confirmation first when the action gives up a task. */
@@ -287,6 +595,13 @@ class SanguineClanPanel extends PluginPanel
 		return label;
 	}
 
+	private static JPanel tabContent()
+	{
+		var list = new JPanel(new DynamicGridLayout(0, 1, 0, 6));
+		list.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		return list;
+	}
+
 	private static JPanel block()
 	{
 		var block = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
@@ -309,6 +624,19 @@ class SanguineClanPanel extends PluginPanel
 			block.add(wrapped(detail, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH));
 		}
 		return block;
+	}
+
+	/** @param tag an optional grey line between the name and the detail */
+	private static JPanel row(String name, String tag, String detail, Color detailColor)
+	{
+		var row = block();
+		row.add(line(name, Color.WHITE));
+		if (tag != null)
+		{
+			row.add(line(tag, ColorScheme.LIGHT_GRAY_COLOR));
+		}
+		row.add(wrapped(detail, detailColor, BLOCK_WIDTH));
+		return row;
 	}
 
 	/** A single-line label. The text comes from the API, so HTML rendering is disabled. */

@@ -4,6 +4,7 @@ import static com.sanguine.Fixtures.NOW;
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiRank;
+import com.sanguine.api.ClanData;
 import com.sanguine.api.MemberData;
 import com.sanguine.api.TaskRoll;
 import java.time.ZoneOffset;
@@ -20,7 +21,7 @@ public class MemberOverviewTest
 {
 	private static MemberOverview overview(ApiSlayer slayer, ApiBounty... bounties)
 	{
-		return MemberOverview.of(Fixtures.download(slayer, bounties), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(Fixtures.memberDownload(slayer, bounties), NOW, ZoneOffset.UTC);
 	}
 
 	private static MemberOverview ranked(String pointsRank, String nextRank, int pointsNeeded)
@@ -30,8 +31,8 @@ public class MemberOverviewTest
 
 	private static MemberOverview ranked(ApiRank rank)
 	{
-		var data = Fixtures.download(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getMembers()), NOW, ZoneOffset.UTC);
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords()), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -115,7 +116,7 @@ public class MemberOverviewTest
 	@Test
 	public void aSlayerStandingThatCouldNotBeLoadedIsNotCalledNoEvent()
 	{
-		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, Collections.emptyList());
+		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null));
 
 		assertEquals(Collections.singletonList("No slayer event is running."), overview(null).getSlayerNotes());
 		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("could not be loaded"));
@@ -124,7 +125,7 @@ public class MemberOverviewTest
 	@Test
 	public void aTokenThatBelongsToNoMemberIsToldWhyItHasNoTask()
 	{
-		var shared = new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, Collections.emptyList());
+		var shared = new MemberData(Fixtures.me(null), Collections.emptyList(), null, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null));
 
 		assertTrue(MemberOverview.of(shared, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("/apitoken create"));
 	}

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
@@ -58,8 +59,9 @@ public class ClanApiClient
 	}
 
 	/**
-	 * Downloads the token's owner, the open bounties, their slayer standing, their rank and the
-	 * members, one request after the other.
+	 * Downloads what every member gets (the token's owner, the open bounties, their slayer
+	 * standing, their rank, the members) and, for a staff token, the rest of the clan's records,
+	 * one request after the other.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -70,8 +72,8 @@ public class ClanApiClient
 			get(download, "bounties", list("bounties", ApiBounty[].class, ClanApiClient::complete), false, onFailure, bounties ->
 				getSlayer(download, me, (slayer, slayerFailed) ->
 					getRank(download, me, rank ->
-						get(download, "members", list("members", ApiMember[].class, ClanApiClient::complete), false, onFailure, members ->
-							onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, members)))))));
+						fetchRecords(download, me.isStaff(), onFailure, records ->
+							onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records)))))));
 		return () -> download.getStopped().set(true);
 	}
 
@@ -87,11 +89,7 @@ public class ClanApiClient
 			failure -> then.accept(null), then);
 	}
 
-	/**
-	 * A failed slayer request does not fail the download.
-	 *
-	 * @param then receives the standing, null when there is none, and whether the request failed
-	 */
+	/** Optional: null when there is no standing to be had. */
 	private void getSlayer(Download download, ApiMe me, BiConsumer<ApiSlayer, Boolean> then)
 	{
 		if (me.getDiscordId() == null)
@@ -99,8 +97,62 @@ public class ClanApiClient
 			then.accept(null, false);
 			return;
 		}
-		get(download, "members/" + me.getDiscordId() + "/slayer", object(ApiSlayer.class, ClanApiClient::complete), true,
-			failure -> then.accept(null, true), slayer -> then.accept(slayer, false));
+		getOptional(download, "members/" + me.getDiscordId() + "/slayer", object(ApiSlayer.class, ClanApiClient::complete), then);
+	}
+
+	/**
+	 * The members and, for staff, the known names, what is waiting on staff and the roster
+	 * check. The last two are optional: when one cannot be had it is null, marked as failed
+	 * unless the API said there is none, and the rest is still delivered.
+	 */
+	private void fetchRecords(Download download, boolean staff, Consumer<SyncFailure> onFailure, Consumer<ClanData> onSuccess)
+	{
+		get(download, "members", list("members", ApiMember[].class, ClanApiClient::complete), false, onFailure, members ->
+		{
+			if (!staff)
+			{
+				onSuccess.accept(new ClanData(members, Collections.emptyList(), null, null));
+				return;
+			}
+			get(download, "known-names", list("names", ApiKnownName[].class, ClanApiClient::complete), false, onFailure, names ->
+				getOptional(download, "approvals", list("queues", ApiApprovalQueue[].class, ClanApiClient::complete), (queues, queuesFailed) ->
+					getOptional(download, "roster-check", object(ApiRosterCheck.class, ClanApiClient::complete), (check, checkFailed) ->
+						onSuccess.accept(new ClanData(members, names, queues, queuesFailed, check, checkFailed)))));
+		});
+	}
+
+	public void uploadRoster(HttpUrl baseUrl, Credentials credentials, RosterUpload roster, Runnable onSuccess, Consumer<SyncFailure> onFailure)
+	{
+		var request = request(baseUrl, credentials, "roster-snapshots")
+			.post(RequestBody.create(JSON, gson.toJson(roster)))
+			.build();
+		httpClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan roster upload failed", e);
+				onFailure.accept(SyncFailure.NETWORK);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				SyncFailure failure;
+				try (var r = response)
+				{
+					failure = failureOf(r);
+				}
+				if (failure == null)
+				{
+					onSuccess.run();
+				}
+				else
+				{
+					onFailure.accept(failure);
+				}
+			}
+		});
 	}
 
 	/**
@@ -256,6 +308,33 @@ public class ClanApiClient
 		return rank.getRankAbove() == null || rank.getRankAbove().getName() != null;
 	}
 
+	private static boolean complete(ApiKnownName name)
+	{
+		return name.getRsn() != null && name.getKind() != null;
+	}
+
+	private static boolean complete(ApiApprovalQueue queue)
+	{
+		return queue.getLabel() != null;
+	}
+
+	private static boolean complete(ApiRosterCheck check)
+	{
+		return check.getNameChanges() != null && check.getLeftClan() != null
+			&& check.getNameChanges().stream().allMatch(change -> change != null && change.getOldRsn() != null && change.getNewRsn() != null)
+			&& check.getLeftClan().stream().allMatch(departed -> departed != null && departed.getRsn() != null);
+	}
+
+	/**
+	 * A failed request for an extra does not fail the download.
+	 *
+	 * @param then receives what was read, null when there is none, and whether the request failed
+	 */
+	private <T> void getOptional(Download download, String path, Function<JsonObject, T> read, BiConsumer<T, Boolean> then)
+	{
+		get(download, path, read, true, failure -> then.accept(null, true), value -> then.accept(value, false));
+	}
+
 	/**
 	 * Gets the JSON object at {@code path} and passes on the result of {@code read}. Does nothing
 	 * for a stopped download.
@@ -286,7 +365,7 @@ public class ClanApiClient
 				var absent = false;
 				try (var r = response)
 				{
-					// the API answers 404 when no slayer event is running
+					// the API answers 404 when an extra is not there: no event running, no roster yet
 					absent = optional && r.code() == 404;
 					failure = absent ? null : failureOf(r);
 					if (failure == null && !absent)
@@ -325,6 +404,11 @@ public class ClanApiClient
 		if (response.code() == 401)
 		{
 			return SyncFailure.UNAUTHORIZED;
+		}
+		// the API's answer to a token that is good but not staff's, on a staff resource
+		if (response.code() == 403)
+		{
+			return SyncFailure.FORBIDDEN;
 		}
 		if (!response.isSuccessful())
 		{

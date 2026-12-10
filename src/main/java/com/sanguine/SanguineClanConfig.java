@@ -3,6 +3,7 @@ package com.sanguine;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.Units;
 
@@ -11,12 +12,55 @@ public interface SanguineClanConfig extends Config
 {
 	String GROUP = "sanguine-clan";
 
+	enum GuestNotice
+	{
+		OFF("Off"),
+		UNKNOWN_ONLY("Unknown or blacklisted"),
+		ALL("Every guest");
+
+		private final String label;
+
+		GuestNotice(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	@ConfigSection(
+		name = "Clan API",
+		description = "Where your slayer task, the bounties and the clan's records come from",
+		position = 0
+	)
+	String apiSection = "api";
+
+	@ConfigSection(
+		name = "Member features",
+		description = "What every clan member gets",
+		position = 1
+	)
+	String memberSection = "members";
+
+	@ConfigSection(
+		name = "Moderation",
+		description = "For clan staff. These settings do nothing without staff access.",
+		position = 2,
+		closedByDefault = true
+	)
+	String moderationSection = "moderation";
+
 	@ConfigItem(
 		keyName = "syncEnabled",
 		name = "Connect to the clan API",
 		description = "Download your slayer task, your rank, the open bounties and the member list from the clan API, and ask it for a new slayer task when you press the button for one."
-			+ " Each request carries your token and the name of the account you are logged in to.",
+			+ " Each request carries your token and the name of the account you are logged in to. Staff also get the clan's records.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		section = apiSection,
 		position = 0
 	)
 	default boolean syncEnabled()
@@ -28,6 +72,7 @@ public interface SanguineClanConfig extends Config
 		keyName = "apiUrl",
 		name = "API address",
 		description = "Address of the clan API",
+		section = apiSection,
 		position = 1
 	)
 	default String apiUrl()
@@ -40,6 +85,7 @@ public interface SanguineClanConfig extends Config
 		name = "API token",
 		description = "Your personal token, from /apitoken create in the clan Discord",
 		secret = true,
+		section = apiSection,
 		position = 2
 	)
 	default String apiToken()
@@ -53,6 +99,7 @@ public interface SanguineClanConfig extends Config
 		keyName = "refreshMinutes",
 		name = "Refresh every",
 		description = "How often to download from the clan API while logged in",
+		section = apiSection,
 		position = 3
 	)
 	default int refreshMinutes()
@@ -64,7 +111,8 @@ public interface SanguineClanConfig extends Config
 		keyName = "bountyNotice",
 		name = "Chat notice for bounties",
 		description = "Show a chat message, visible only to you, when a bounty opens, is open as you log in, or closes",
-		position = 4
+		section = memberSection,
+		position = 0
 	)
 	default boolean bountyNotice()
 	{
@@ -75,7 +123,8 @@ public interface SanguineClanConfig extends Config
 		keyName = "freeTaskNotice",
 		name = "Chat notice for a free task",
 		description = "Show a chat message, visible only to you, when a new slayer task becomes free while you play",
-		position = 5
+		section = memberSection,
+		position = 1
 	)
 	default boolean freeTaskNotice()
 	{
@@ -86,7 +135,8 @@ public interface SanguineClanConfig extends Config
 		keyName = "taskInfoBox",
 		name = "Slayer task infobox",
 		description = "Show your slayer task as an infobox on the game screen",
-		position = 6
+		section = memberSection,
+		position = 2
 	)
 	default boolean taskInfoBox()
 	{
@@ -97,7 +147,8 @@ public interface SanguineClanConfig extends Config
 		keyName = "bountyInfoBox",
 		name = "Bounty infobox",
 		description = "While a bounty is open, show an infobox on the game screen that lists the open bounties on hover",
-		position = 7
+		section = memberSection,
+		position = 3
 	)
 	default boolean bountyInfoBox()
 	{
@@ -108,11 +159,62 @@ public interface SanguineClanConfig extends Config
 		keyName = "lookupMenu",
 		name = "Right-click lookup",
 		description = "Add \"Sanguine lookup\" to the right-click menu of player names in chat and the clan and friends lists."
-			+ " It shows a member's points, slayer tasks and alts.",
-		position = 8
+			+ " It shows a member's points, slayer tasks and alts; staff also see the clan's records.",
+		section = memberSection,
+		position = 4
 	)
 	default boolean lookupMenu()
 	{
 		return true;
+	}
+
+	@ConfigItem(
+		keyName = "clanName",
+		name = "Clan name",
+		description = "Only compare ranks and check guests when logged in to this clan. Required for the roster upload.",
+		section = moderationSection,
+		position = 0
+	)
+	default String clanName()
+	{
+		return "Sanguine PvM";
+	}
+
+	@ConfigItem(
+		keyName = "uploadRoster",
+		name = "Upload clan roster",
+		description = "Send the in-game clan member list (names, ranks, join dates) to the clan API when it changes",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		section = moderationSection,
+		position = 1
+	)
+	default boolean uploadRoster()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "guestNotice",
+		name = "Chat notice for guests",
+		description = "Show a chat message, visible only to you, when a guest joins the clan chat",
+		section = moderationSection,
+		position = 2
+	)
+	default GuestNotice guestNotice()
+	{
+		return GuestNotice.UNKNOWN_ONLY;
+	}
+
+	@Range(min = 0, max = 730)
+	@ConfigItem(
+		keyName = "inactiveDays",
+		name = "Quiet after (days)",
+		description = "List members in the in-game clan with nothing recorded for this many days. 0 turns the list off.",
+		section = moderationSection,
+		position = 3
+	)
+	default int inactiveDays()
+	{
+		return 60;
 	}
 }

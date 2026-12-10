@@ -1,6 +1,8 @@
 package com.sanguine;
 
+import static com.sanguine.Fixtures.TODAY;
 import java.util.Arrays;
+import java.util.Collections;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -8,52 +10,104 @@ import org.junit.Test;
 
 public class MemberLookupTest
 {
-	@Test
-	public void aMainShowsItsPointsTasksAndAlts()
+	private static MemberLookup find(String query)
 	{
-		var lookup = MemberLookup.profile("active main", Fixtures.directory(), null);
-
-		assertEquals("Active Main", lookup.getName());
-		assertTrue(lookup.isMember());
-		assertEquals("Clan member", lookup.getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12", "Alts: Active Alt, Second Alt"), lookup.getDetails());
+		return MemberLookup.find(query, Fixtures.datedDirectory(), Fixtures.datedRoster(), TODAY);
 	}
 
 	@Test
-	public void anAltNamesItsOwnerAndShowsTheOwnersProfile()
+	public void aMainShowsItsRanksPointsAltsAndActivity()
 	{
-		var lookup = MemberLookup.profile("Active_Alt", Fixtures.directory(), null);
+		var lookup = find("active main");
+
+		assertEquals("Active Main", lookup.getName());
+		assertEquals(Standing.MEMBER, lookup.getStanding());
+		assertEquals("Clan member", lookup.getSummary());
+		assertEquals(Arrays.asList(
+			"Should be Legend",
+			"In game: Sage",
+			"Points: 250, clan points: 40",
+			"Slayer tasks: 12",
+			"Alts: Active Alt, Second Alt",
+			"Joined Discord 2024-01-05",
+			"Last activity 2026-11-30 (7 days ago)"), lookup.getDetails());
+	}
+
+	@Test
+	public void anAltNamesItsOwnerAndShowsTheOwnersRecord()
+	{
+		var lookup = find("Active_Alt");
 
 		assertEquals("Active Alt", lookup.getName());
-		assertTrue(lookup.isMember());
+		assertEquals(Standing.ALT, lookup.getStanding());
 		assertEquals("Alt of Active Main", lookup.getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), lookup.getDetails());
+		assertEquals(Arrays.asList(
+			"Should be Legend",
+			"Not in the in-game clan",
+			"Points: 250, clan points: 40",
+			"Slayer tasks: 12",
+			"Other alts: Second Alt",
+			"Joined Discord 2024-01-05",
+			"Last activity 2026-11-30 (7 days ago)"), lookup.getDetails());
 	}
 
 	@Test
 	public void theRankTheGameListsAnAccountUnderComesFirst()
 	{
-		assertEquals("Rank: Legend", MemberLookup.profile("Active Alt", Fixtures.directory(), "Legend").getDetails().get(0));
+		assertEquals("Rank: Legend", MemberLookup.profile("Active Alt", Fixtures.datedDirectory(), "Legend").getDetails().get(0));
 		// nothing the clan's records do not know is said of anyone else
-		assertTrue(MemberLookup.profile("Who Dis", Fixtures.directory(), "Legend").getDetails().isEmpty());
+		assertTrue(MemberLookup.profile("Who Dis", Fixtures.datedDirectory(), "Legend").getDetails().isEmpty());
 	}
 
 	@Test
-	public void aMemberWithoutAltsShowsNone()
+	public void aMemberSeesOnlyTheProfile()
 	{
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"),
-			MemberLookup.profile("Quiet Main", Fixtures.directory(), null).getDetails());
-	}
+		var alt = MemberLookup.profile("Active_Alt", Fixtures.datedDirectory(), null);
+		assertEquals("Alt of Active Main", alt.getSummary());
+		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), alt.getDetails());
 
-	@Test
-	public void someoneWhoIsNotAMemberIsSaidNotToBe()
-	{
-		var outsider = MemberLookup.profile("Who Dis", Fixtures.directory(), null);
-
-		assertEquals("Who Dis", outsider.getName());
-		assertFalse(outsider.isMember());
+		// nothing of what the records hold on a member or on anyone else
+		var owing = MemberLookup.profile("Quiet Main", Fixtures.datedDirectory(), null);
+		assertFalse(owing.isBlacklisted());
+		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), owing.getDetails());
+		var outsider = MemberLookup.profile("Bad Egg", Fixtures.datedDirectory(), null);
 		assertEquals("Not a clan member", outsider.getSummary());
+		assertFalse(outsider.isBlacklisted());
 		assertTrue(outsider.getDetails().isEmpty());
+	}
+
+	@Test
+	public void aBlacklistedMemberIsFlagged()
+	{
+		var lookup = find("Quiet Main");
+
+		assertEquals(Standing.MEMBER, lookup.getStanding());
+		assertTrue(lookup.isBlacklisted());
+		assertEquals("Blacklisted: owes a split", lookup.getDetails().get(lookup.getDetails().size() - 1));
+	}
+
+	@Test
+	public void someoneWhoIsNotAMemberShowsWhatTheClanKnows()
+	{
+		var applicant = find("New Person");
+		assertEquals("Applicant", applicant.getSummary());
+		assertFalse(applicant.isBlacklisted());
+		assertEquals(Collections.singletonList("Not in the in-game clan"), applicant.getDetails());
+
+		var blacklisted = find("bad egg");
+		assertEquals("Bad Egg", blacklisted.getName());
+		assertEquals(Arrays.asList("In game: Recruit", "Blacklisted: scammed"), blacklisted.getDetails());
+	}
+
+	@Test
+	public void aStrangerIsNotInTheRecords()
+	{
+		// with no clan list to read, nothing is claimed about the in-game clan
+		var stranger = MemberLookup.find("Who Dis", Fixtures.datedDirectory(), null, TODAY);
+
+		assertEquals(Standing.UNKNOWN, stranger.getStanding());
+		assertEquals("Not in the clan records", stranger.getSummary());
+		assertTrue(stranger.getDetails().isEmpty());
 	}
 
 	@Test

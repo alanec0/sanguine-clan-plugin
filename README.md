@@ -1,9 +1,10 @@
 # Sanguine Clan
 
 A RuneLite plugin for members of the Sanguine clan. It shows your points and rank, your
-Sanguine Slayer task and the clan's open bounties in a side panel, gets you a new slayer
-task when you press the button for one, and looks clan members up by in-game name. It
-changes nothing in game: it shows, you click.
+Sanguine Slayer task and the clan's open bounties in a side panel, and gets you a new slayer
+task when you press the button for one. For clan staff it also compares what the game client
+can see with the clan's own records (Discord members, points, registered alts, the
+blacklist). It changes nothing in game: it shows, you click.
 
 ## Setting it up
 
@@ -18,7 +19,12 @@ request so the API can tell. It stops working when you leave the clan's Discord,
 member role, or your main account leaves the in-game clan, and it works again once you are
 back. `/apitoken create` again replaces it; `/apitoken revoke` cancels it.
 
+Staff tools appear once the clan owner has run `/apitoken staff` for you, and only while you
+are on the mod team.
+
 ## What it shows
+
+### Every member
 
 - **Your account** - under the name of the account you are on, with the icon of its rank in
   the in-game clan: your points and clan points, and a bar from the rank your points earn to
@@ -47,17 +53,65 @@ back. `/apitoken create` again replaces it; `/apitoken revoke` cancels it.
 Bosses are drawn with the icons RuneLite's hiscore panel uses; a boss it has none for is
 shown without one.
 
+### Staff
+
+Staff get a **Staff** view next to the member one, with three tabs. A number next to a
+tab's name is how many things on it need doing.
+
+**Now**
+
+- **Lookup** - the same lookup, with what only staff see: the rank the account should hold
+  and the rank it has in game, the Discord join date, the last recorded activity, any
+  blacklist entry, and what the clan knows about a name that is not a member's.
+- **Waiting on staff** - how many applications, raid submissions, PB submissions and (while
+  one is running) tile race or bingo submissions are waiting. A row with a link opens it in
+  the browser.
+- **Guests in clan chat** - every guest currently in the clan chat, labelled as a member's
+  alt (with the owner), a clan member guesting, an applicant, someone in the Discord, a
+  blacklisted name (with the reason), or unknown. Unknown and blacklisted guests are listed
+  first. Optionally a chat message, visible only to you, when a guest joins (once per guest
+  per login, so a guest hopping worlds is not announced again). Neither is done while
+  logged in to an account in another clan than the **Clan name** setting.
+
+**Ranks**
+
+- **Rank changes** - accounts whose in-game rank differs from the rank their points
+  earn, as `current -> expected`. A registered alt is marked "Alt of" with its owner's main
+  name. A member whose rank is not set by points is never listed. **Copy** puts the list on
+  the clipboard as text.
+- **Blacklisted, in the clan** - accounts in the in-game clan whose name is on the blacklist,
+  with the reason. Only shown when there is one.
+
+**Roster**
+
+- **Probable name changes** - an unrecorded account in the clan that is very likely a
+  recorded one under a new name. The API works this out from the rosters uploaded to it.
+- **Left the clan, still verified** - verified members whose main was in the in-game clan in
+  an earlier uploaded roster and is gone now.
+- **In the clan, unrecorded** - accounts in the in-game clan that match no verified member
+  or registered alt, and are not explained by a name change.
+- **Verified, not in the clan** - verified Discord members whose main is not in the in-game
+  clan and is in neither list above.
+- **Quiet for N+ days** - members in the in-game clan for whom the clan has
+  recorded no drop, raid, task, event placement or personal best for that long (60 days
+  unless changed; a member with nothing at all is counted from the day they joined the
+  Discord). It says nothing about time spent in game: someone who plays daily and never
+  submits anything is listed too.
+
 ## Network use
 
 The plugin talks to one server: the clan's own API. It never contacts Wise Old Man, the
-wiki, the hiscores or Discord. It sends nothing about your game: the one thing it can ask
-the API to change is your slayer task, and only when you press the button for it.
+wiki, the hiscores or Discord. It asks the API to change one thing for you, your slayer
+task, and only when you press the button for it. Staff can also upload the clan roster,
+described below.
 
-- One sync is five requests (`GET /me`, `GET /bounties`, `GET /members/{id}/slayer`,
-  `GET /members/{id}/rank`, `GET /members`), made one after the other. If the slayer
-  request fails, the sync still succeeds, and the panel keeps the slayer task the sync
-  before had, or says that it could not be loaded. If the rank request fails, the panel
-  shows your points without a rank.
+- One sync is five requests for a member (`GET /me`, `GET /bounties`,
+  `GET /members/{id}/slayer`, `GET /members/{id}/rank`, `GET /members`) and three more
+  for staff (`GET /known-names`, `GET /approvals`, `GET /roster-check`), made one after
+  the other. The slayer standing, the approvals and the roster check are extras: if one
+  fails, the sync still succeeds, and the panel keeps what the sync before had for it, or
+  says that it could not be loaded. If the rank request fails, the panel shows your points
+  without a rank.
 - Every request carries your token and the name of the account you are logged in to, and
   nothing else about you.
 - A sync runs on login and then every 10 minutes (configurable, 5 minutes at the lowest),
@@ -79,26 +133,51 @@ the API to change is your slayer task, and only when you press the button for it
   no skips left, no event running) is shown the same way. That sync follows as soon as the
   minute between two syncs allows, without waiting for the refresh interval. No sync runs
   while the request is on its way, and nothing but a press of the button ever sends it.
-- Every lookup is answered from the downloaded member list. Seeing a player, a lookup or
-  the panel redrawing never causes a request, and no name you look up is sent anywhere.
+- Every lookup about a player is answered from the downloaded copy. Seeing a player, a
+  guest joining, a lookup or the panel redrawing never causes a request.
 
 The connection is off until you turn it on in the settings, as RuneLite requires for
 anything that contacts a third-party server. Turning it off again, or turning the plugin
 off, ends a download in progress and clears what was downloaded.
 
+### The roster upload
+
+Staff only, off by default, with its own switch. When it is on, the plugin sends the in-game
+clan member list (each account's name, rank title and join date, and the clan's name) to
+`POST /roster-snapshots`. That is the only thing the plugin ever uploads. The Discord bot
+uses it for its nightly roster report: in-game ranks to change, probable name changes and
+members who left the in-game clan.
+
+- It needs the **Clan name** setting, and only uploads when the account's clan matches it,
+  so logging in to an account in another clan never uploads that clan. The API refuses
+  the roster of any other clan as well.
+- It uploads once after login and again only when the list has changed (a rank edit, a
+  join, a leave), at most once every 10 minutes. A failed upload is tried again after 10
+  minutes. The list is reread once a minute, because the game raises no event for a rank
+  edit.
+- An upload the API refuses because your staff access has ended starts a sync, which is
+  what takes the staff tools away. It does not stop the syncs.
+- Nothing about players who are not in the clan is ever sent.
+
 ## Settings
 
-| Setting | Default | Notes |
-| --- | --- | --- |
-| Connect to the clan API | off | Must be on for the plugin to do anything |
-| API address | `https://api.sanguine-osrs.com` | Must be HTTPS (or `http://localhost` for a local API) |
-| API token | empty | Your own, from `/apitoken create` in the clan Discord |
-| Refresh every | 10 minutes | 5 to 240 |
-| Chat notice for bounties | on | One message when a bounty opens, including ones open as you log in, and one when it closes |
-| Chat notice for a free task | on | One message when a new slayer task becomes free while you are logged in |
-| Slayer task infobox | on | Your task on the game screen |
-| Bounty infobox | on | One box while any bounty is open, with the count on it and the list on hover |
-| Right-click lookup | on | Adds "Sanguine lookup" to the menu of player names |
+| Section | Setting | Default | Notes |
+| --- | --- | --- | --- |
+| Clan API | Connect to the clan API | off | Must be on for the plugin to do anything |
+| | API address | `https://api.sanguine-osrs.com` | Must be HTTPS (or `http://localhost` for a local API) |
+| | API token | empty | Your own, from `/apitoken create` in the clan Discord |
+| | Refresh every | 10 minutes | 5 to 240 |
+| Member features | Chat notice for bounties | on | One message when a bounty opens, including ones open as you log in, and one when it closes |
+| | Chat notice for a free task | on | One message when a new slayer task becomes free while you are logged in |
+| | Slayer task infobox | on | Your task on the game screen |
+| | Bounty infobox | on | One box while any bounty is open, with the count on it and the list on hover |
+| | Right-click lookup | on | Adds "Sanguine lookup" to the menu of player names |
+| Moderation | Clan name | `Sanguine PvM` | Ranks are not compared and guests are not checked when logged in to an account in another clan. Required for the roster upload |
+| | Upload clan roster | off | See "The roster upload" |
+| | Chat notice for guests | Unknown or blacklisted | Off, unknown or blacklisted only, or every guest |
+| | Quiet after (days) | 60 | 0 turns the "Quiet for" list off |
+
+The Moderation section is closed by default and does nothing without staff access.
 
 ## Building
 

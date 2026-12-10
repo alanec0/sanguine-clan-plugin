@@ -1,6 +1,8 @@
 package com.sanguine;
 
+import com.sanguine.api.ApiApprovalQueue;
 import java.awt.image.BufferedImage;
+import java.util.List;
 import lombok.Builder;
 import lombok.Value;
 
@@ -26,8 +28,23 @@ class PanelModel
 	boolean taskBusy;
 	/** Why the last slayer task request got no task; null otherwise. */
 	String taskNotice;
+
+	/** Whether the clan's records were downloaded. Without them the fields below are not shown. */
+	boolean staff;
+	/** How the roster upload stands; null when there is nothing to say. */
+	String uploadLine;
 	/** Null when no lookup is open. */
 	MemberLookup lookup;
 	/** The looked-up account's rank icon in the in-game clan; null when the game lists none. */
 	BufferedImage lookupRankIcon;
+	/** Null when the API could not say. */
+	List<ApiApprovalQueue> approvals;
+	/** Null when not in the clan chat, another clan's not counting as it. */
+	List<GuestEntry> guests;
+	/** Null when the comparison could not be made; {@link #rosterNote} then says why. */
+	RosterReport roster;
+	String rosterNote;
+	/** Null when the list is turned off or there is no roster comparison. */
+	List<Inactivity.Entry> inactive;
+	int inactiveDays;
 }
