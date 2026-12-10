@@ -12,8 +12,7 @@ It doesn't do anything in game for you. It only shows clan info.
 
 1. Run `/apitoken create` in the clan Discord. Only you can see the reply, and that's your
    token.
-2. Paste it into **API token** in the plugin settings and turn on **Connect to the clan
-   API**.
+2. Paste it into **API token** in the plugin settings.
 
 ## What you get
 
@@ -36,7 +35,7 @@ Infoboxes and chat messages can each be turned off in the settings.
 
 ## What it sends
 
-The plugin only talks to the clan's own API, and only after you turn the connection on. It
+The plugin only talks to the clan's own API, and only once you've entered a token. It
 doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 
 - A sync is five GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`
@@ -53,16 +52,15 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
   task in Discord since the panel last synced, nothing changes.
 - Lookups use the member list that's already downloaded, so looking someone up sends
   nothing. The right-click option only opens the panel.
-- Turning the connection or the plugin off stops a sync in progress and clears what was
-  downloaded. Logging in to a different account clears it too and syncs again for that
+- Clearing the token or turning the plugin off stops a sync in progress and clears what
+  was downloaded. Logging in to a different account clears it too and syncs again for that
   account.
 
 ## Settings
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Connect to the clan API | off | Nothing works until this is on |
-| API token | empty | From `/apitoken create` in the clan Discord |
+| API token | empty | From `/apitoken create` in the clan Discord. Nothing is sent until it's set |
 | Refresh every | 10 minutes | 5 to 240 |
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
