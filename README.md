@@ -6,6 +6,8 @@ slayer task from it and look up other clan members by name.
 
 It doesn't do anything in game for you. It only shows clan info.
 
+![The Sanguine Clan side panel](images/panel.png)
+
 ## Setup
 
 1. Run `/apitoken create` in the clan Discord. Only you can see the reply, and that's your
