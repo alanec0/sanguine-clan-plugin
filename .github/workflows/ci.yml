@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 11
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew build
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-report
+          path: build/reports/tests/test
+
+  # Builds this commit with the Plugin Hub's own packager, the way
+  # https://github.com/runelite/plugin-hub/blob/master/.github/workflows/build.yml does
+  hub-build:
+    runs-on: ubuntu-24.04
+    env:
+      REPOSITORY: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: runelite/plugin-hub
+          path: plugin-hub
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 11
+      - name: Fetch the packager the hub is using
+        run: |
+          set -eu
+          url=$(grep -m1 -o 'https://github.com/runelite/plugin-hub-tooling/releases/download/[^"]*' \
+            plugin-hub/.github/workflows/build.yml)
+          curl --location --fail --retry 4 --max-time 60 --output bundle.tar.zst "$url"
+          tar xf bundle.tar.zst
+      - uses: actions/cache@v5
+        id: deps
+        with:
+          path: |
+            ~/.gradle/caches/
+            api/
+          key: hub-deps-${{ hashFiles('plugin-hub/runelite.version', 'bundle.tar.zst') }}
+      - name: Prepare the packager
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: ./prepare.sh
+      - name: Build as the hub would
+        env:
+          FORCE_BUILD: sanguine-clan
+          PACKAGE_IS_PR: true
+        run: |
+          set -eu
+          printf 'repository=%s\ncommit=%s\n' "$REPOSITORY" "$COMMIT" > plugin-hub/plugins/sanguine-clan
+          # the packager reads the manifest's dates from git, so it has to be committed
+          git -C plugin-hub add plugins/sanguine-clan
+          git -C plugin-hub -c user.name=ci -c user.email=ci@localhost commit --quiet -m sanguine-clan
+          java -cp package.jar net.runelite.pluginhub.packager.Packager
