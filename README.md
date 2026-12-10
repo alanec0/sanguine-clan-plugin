@@ -50,8 +50,8 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 - Every request has your token and the name of the account you're logged in to. Nothing
   else about you or your game is sent.
 - If a sync fails it backs off: 1 minute, then 2, 4 and so on, up to the refresh interval.
-  If your token is rejected it stops syncing until you change the token or the address, or
-  log in to another account.
+  If your token is rejected it stops syncing until you change the token or log in to
+  another account.
 - The slayer button sends one `POST /members/{id}/slayer/tasks` per press, for you only,
   and it's never retried. If no answer comes back, the panel says your task may or may not
   have changed and waits for the next sync to find out. If you've picked up a different
@@ -67,7 +67,6 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Connect to the clan API | off | Nothing works until this is on |
-| API address | `https://api.sanguine-osrs.com` | You shouldn't need to change this |
 | API token | empty | From `/apitoken create` in the clan Discord |
 | Refresh every | 10 minutes | 5 to 240 |
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
