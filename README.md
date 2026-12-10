@@ -13,10 +13,7 @@ It doesn't do anything in game for you. It only shows clan info.
 2. Paste it into **API token** in the plugin settings and turn on **Connect to the clan
    API**.
 
-Your token only works on your own accounts: your main and any alts you've registered with
-the clan. If you leave the Discord, lose the member role, or your main leaves the clan in
-game, it stops working until you're back. Running `/apitoken create` again gives you a new
-token and kills the old one. `/apitoken revoke` kills it without making a new one.
+You need to be a member of the clan to get a token, and it only works on your own accounts.
 
 ## What you get
 
@@ -70,7 +67,7 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Connect to the clan API | off | Nothing works until this is on |
-| API address | `https://api.sanguine-osrs.com` | Has to be HTTPS, or `http://localhost` if you run the API yourself |
+| API address | `https://api.sanguine-osrs.com` | You shouldn't need to change this |
 | API token | empty | From `/apitoken create` in the clan Discord |
 | Refresh every | 10 minutes | 5 to 240 |
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
