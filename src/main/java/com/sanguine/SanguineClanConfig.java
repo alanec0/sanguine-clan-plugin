@@ -68,10 +68,12 @@ public interface SanguineClanConfig extends Config
 		return false;
 	}
 
+	// hidden: members have no reason to change it, and a changed address would receive their token
 	@ConfigItem(
 		keyName = "apiUrl",
 		name = "API address",
 		description = "Address of the clan API",
+		hidden = true,
 		section = apiSection,
 		position = 1
 	)

@@ -97,8 +97,11 @@ class MemberOverview
 		var earned = data.getRank();
 		var above = earned == null ? null : earned.getRankAbove();
 		var shown = earned == null ? null : earned.getShownRank();
-		var progress = above == null ? null : new Progress(shown == null ? "" : shown,
-			above.getName(), QuantityFormatter.formatNumber(above.getPointsNeeded()) + " to " + above.getName(), (int) Math.min(99, Math.round(100 * above.getProgress())));
+		var progress = above == null ? null : new Progress(
+			shown == null ? "" : shown,
+			above.getName(),
+			QuantityFormatter.formatNumber(above.getPointsNeeded()) + " to " + above.getName(),
+			(int) Math.min(99, Math.round(100 * above.getProgress())));
 		var rank = above == null && shown != null ? "Rank: " + shown : null;
 		var slayer = data.getSlayer();
 		if (slayer == null)
