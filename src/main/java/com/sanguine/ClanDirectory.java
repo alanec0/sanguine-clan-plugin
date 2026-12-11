@@ -5,7 +5,6 @@ import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiRosterCheck;
 import com.sanguine.api.ClanData;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -39,6 +38,9 @@ final class ClanDirectory
 	/** Mains the API's roster check saw leave the clan; empty when there is no check. */
 	@Getter
 	private final List<String> leftClan;
+	/** ISO time of the roster the API checked; null when there is no check. */
+	@Getter
+	private final String rosterReceivedAt;
 	/** Whether the API's roster check could not be asked for, so the two lists above are empty for want of it. */
 	@Getter
 	private final boolean rosterCheckFailed;
@@ -50,9 +52,10 @@ final class ClanDirectory
 		rosterCheckFailed = data.isRosterCheckFailed();
 
 		var check = data.getRosterCheck();
-		nameChanges = check == null ? Collections.emptyList() : check.getNameChanges();
-		leftClan = check == null ? Collections.emptyList()
-			: check.getLeftClan().stream().map(ApiRosterCheck.Departed::getRsn).collect(Collectors.toList());
+		rosterReceivedAt = check == null ? null : check.getRosterReceivedAt();
+		nameChanges = check == null ? List.of() : check.getNameChanges();
+		leftClan = check == null ? List.of()
+			: check.getLeftClan().stream().map(ApiRosterCheck.Departed::getRsn).collect(Collectors.toUnmodifiableList());
 
 		var mains = members.stream().map(member -> new Account(member.getRsn(), false, member, member.getExpectedRank()));
 		var alts = members.stream()
@@ -74,5 +77,13 @@ final class ClanDirectory
 	ApiKnownName known(String inGameName)
 	{
 		return knownNames.get(Names.normalize(inGameName));
+	}
+
+	/** Everyone who applied and has not been confirmed. */
+	List<ApiKnownName> applicants()
+	{
+		return knownNames.values().stream()
+			.filter(known -> ApiKnownName.KIND_APPLICANT.equals(known.getKind()))
+			.collect(Collectors.toUnmodifiableList());
 	}
 }

@@ -1,16 +1,16 @@
 package com.sanguine.api;
 
-import lombok.Data;
+import lombok.Value;
 
 /** An open bounty, from GET /bounties. */
-@Data
+@Value
 public class ApiBounty
 {
-	private String id;
-	private ApiTask task;
-	private int rewardClanPoints;
-	private int maxWinners;
-	private int slotsRemaining;
+	String id;
+	ApiTask task;
+	int rewardClanPoints;
+	int maxWinners;
+	int slotsRemaining;
 	/** ISO time; null when the bounty stays open until it is claimed. */
-	private String expiresAt;
+	String expiresAt;
 }

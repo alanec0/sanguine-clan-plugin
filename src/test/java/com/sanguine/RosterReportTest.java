@@ -4,6 +4,7 @@ import static com.sanguine.Fixtures.inGame;
 import java.util.Arrays;
 import java.util.Collections;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import org.junit.Test;
 
 public class RosterReportTest
@@ -57,10 +58,19 @@ public class RosterReportTest
 		var report = RosterReport.compare(
 			Arrays.asList(inGame("Main One", "Sage"), inGame("new_name", "Owner"), inGame("Who Dis", "Recruit")), directory);
 
-		assertEquals(Collections.singletonList(new RosterReport.NameChange("Staff Guy", "New Name", false)), report.getNameChanges());
+		assertEquals(Collections.singletonList(new RosterReport.NameChange("Staff Guy", "New Name", false, null)), report.getNameChanges());
 		assertEquals(Collections.singletonList("Not Joined"), report.getLeftClan());
 		assertEquals(Collections.singletonList("Who Dis"), report.getUnknownInClan());
 		assertEquals(Collections.emptyList(), report.getMissingFromClan());
+	}
+
+	@Test
+	public void aRenamedAltComesWithTheCommandThatRecordsIt()
+	{
+		assertEquals("/renamealt user:42 oldname:Alt One newname:New Alt",
+			new RosterReport.NameChange("Alt One", "New Alt", true, "42").command());
+		// a main's record is their Discord nickname, which no command sets
+		assertNull(new RosterReport.NameChange("Main One", "New Main", false, "42").command());
 	}
 
 	@Test

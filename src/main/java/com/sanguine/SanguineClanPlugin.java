@@ -14,6 +14,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -78,8 +81,12 @@ import okhttp3.HttpUrl;
 )
 public class SanguineClanPlugin extends Plugin
 {
+	/** The one clan this plugin is for, as it is named in game. The API takes no other clan's roster. */
+	private static final String CLAN_NAME = "Sanguine PvM";
 	private static final String LOOKUP = "Sanguine lookup";
 	private static final String NO_TITLE = "No title";
+	// an event that began longer ago is no news to someone logging in
+	private static final Duration NEW_EVENT = Duration.ofDays(1);
 	// rank edits made in game raise no event, so everything is rechecked once a minute
 	private static final int RECHECK_TICKS = 100;
 	// the characters an HTTP header value may contain
@@ -151,6 +158,7 @@ public class SanguineClanPlugin extends Plugin
 	private List<RosterMember> roster;
 	private String rosterNote;
 	private RosterReport rosterReport;
+	private List<RecentJoin> recentJoins;
 	private List<Inactivity.Entry> inactive;
 
 	private List<RosterMember> uploadedRoster;
@@ -163,6 +171,10 @@ public class SanguineClanPlugin extends Plugin
 	private final Set<String> announcedGuests = new HashSet<>();
 	// bounties already announced in chat: id to boss name
 	private final Map<String, String> announcedBounties = new HashMap<>();
+	// events already announced in chat: title and start
+	private final Set<String> announcedEvents = new HashSet<>();
+	// how many each queue of work for staff held when it was last looked at, by label
+	private final Map<String, Integer> announcedApprovals = new HashMap<>();
 	// assignedAt of a task seen before a new one became free
 	private String awaitedTask;
 	private ClanInfoBox taskInfoBox;
@@ -189,6 +201,7 @@ public class SanguineClanPlugin extends Plugin
 			() -> clientThread.invokeLater(this::refreshPressed),
 			name -> clientThread.invokeLater(() -> lookUp(name)),
 			action -> clientThread.invokeLater(() -> taskPressed(action)),
+			title -> clientThread.invokeLater(() -> toggleSection(title)),
 			spriteManager);
 		navigationButton = NavigationButton.builder()
 			.tooltip("Sanguine Clan")
@@ -210,6 +223,8 @@ public class SanguineClanPlugin extends Plugin
 			shownModel = null;
 			announcedGuests.clear();
 			announcedBounties.clear();
+			announcedEvents.clear();
+			announcedApprovals.clear();
 			showInfoBoxes(null);
 		});
 	}
@@ -443,6 +458,8 @@ public class SanguineClanPlugin extends Plugin
 			log.debug("Clan data downloaded, {} the staff records", isStaff() ? "with" : "without");
 			compareRoster();
 			announceBounties();
+			announceEvents();
+			announceApprovals();
 			announceFreeTask();
 			// only now is it known whether the token may upload
 			uploadRosterIfChanged();
@@ -599,9 +616,8 @@ public class SanguineClanPlugin extends Plugin
 
 	private void uploadRosterIfChanged()
 	{
-		// without a clan name to check against, an account in another clan would upload that clan
 		var credentials = credentials();
-		if (!isStaff() || credentials == null || !config.uploadRoster() || config.clanName().trim().isEmpty()
+		if (!isStaff() || credentials == null || !config.uploadRoster()
 			|| uploadInFlight || lastFailure == SyncFailure.UNAUTHORIZED || settingsProblem() != null
 			|| !RefreshPolicy.elapsed(lastUploadAttempt, RefreshPolicy.UPLOAD_SPACING, clock.instant()))
 		{
@@ -684,25 +700,58 @@ public class SanguineClanPlugin extends Plugin
 	 */
 	private void announceBounties()
 	{
-		var open = new HashSet<String>();
-		for (var bounty : MemberOverview.of(memberData, clock.instant(), clock.getZone()).getBounties())
+		var open = MemberOverview.of(memberData, clock.instant(), clock.getZone()).getBounties();
+		var openIds = open.stream().map(MemberOverview.Card::getId).collect(Collectors.toUnmodifiableSet());
+		var opened = open.stream()
+			.filter(bounty -> !announcedBounties.containsKey(bounty.getId()))
+			.collect(Collectors.toUnmodifiableList());
+		var closed = announcedBounties.entrySet().stream()
+			.filter(known -> !openIds.contains(known.getKey()))
+			.map(Map.Entry::getValue)
+			.collect(Collectors.toUnmodifiableList());
+
+		announcedBounties.keySet().retainAll(openIds);
+		opened.forEach(bounty -> announcedBounties.put(bounty.getId(), bounty.getTitle()));
+		if (config.bountyNotice())
 		{
-			open.add(bounty.getId());
-			if (announcedBounties.put(bounty.getId(), bounty.getTitle()) == null && config.bountyNotice())
+			opened.forEach(bounty -> say("Sanguine bounty: ", bounty.getTitle(), bounty.terms()));
+			closed.forEach(boss -> say("Sanguine bounty closed: ", boss, "."));
+		}
+	}
+
+	/** Announces once each event and vote that began within the last day, so one that began while logged out is not missed. */
+	private void announceEvents()
+	{
+		if (memberData.getEvents() == null)
+		{
+			return;
+		}
+		for (var event : memberData.getEvents())
+		{
+			var started = MemberOverview.instant(event.getStartsAt());
+			if (started != null && started.isAfter(clock.instant().minus(NEW_EVENT))
+				&& announcedEvents.add(event.getTitle() + event.getStartsAt()) && config.eventNotice())
 			{
-				say("Sanguine bounty: ", bounty.getTitle(), bounty.terms());
+				var ends = MemberOverview.instant(event.getEndsAt());
+				say("Sanguine event: ", event.getTitle(), ends == null ? "." : ", ends " + MemberOverview.format(ends, clock.instant(), clock.getZone()) + ".");
 			}
 		}
-		for (var known = announcedBounties.entrySet().iterator(); known.hasNext(); )
+	}
+
+	/** Announces a queue of work for staff that holds more than when it was last looked at; at the first look, any that holds something. */
+	private void announceApprovals()
+	{
+		var queues = isStaff() ? directory.getApprovals() : null;
+		if (queues == null)
 		{
-			var bounty = known.next();
-			if (!open.contains(bounty.getKey()))
+			return;
+		}
+		for (var queue : queues)
+		{
+			var before = announcedApprovals.put(queue.getLabel(), queue.getCount());
+			if (queue.getCount() > (before == null ? 0 : before) && config.approvalNotice())
 			{
-				known.remove();
-				if (config.bountyNotice())
-				{
-					say("Sanguine bounty closed: ", bounty.getValue(), ".");
-				}
+				say(queue.getCount() + " waiting on staff: ", queue.getLabel(), ".");
 			}
 		}
 	}
@@ -796,11 +845,31 @@ public class SanguineClanPlugin extends Plugin
 		showInfoBoxes(model.getOverview());
 	}
 
+	/** Hides a section of the member view under its header, or shows it again. */
+	void toggleSection(String title)
+	{
+		var collapsed = collapsedSections();
+		if (!collapsed.remove(title))
+		{
+			collapsed.add(title);
+		}
+		config.collapsedSections(String.join("\n", collapsed));
+		publish();
+	}
+
+	private Set<String> collapsedSections()
+	{
+		return Arrays.stream(config.collapsedSections().split("\n"))
+			.filter(title -> !title.isEmpty())
+			.collect(Collectors.toCollection(TreeSet::new));
+	}
+
 	PanelModel buildModel()
 	{
 		var lookedUp = lookupQuery == null ? null : clanTitle(lookupQuery);
 		var model = PanelModel.builder()
 			.notice(notice())
+			.collapsed(collapsedSections())
 			.lookupRankIcon(rankIcon(lookedUp));
 		if (memberData != null)
 		{
@@ -821,12 +890,15 @@ public class SanguineClanPlugin extends Plugin
 		}
 
 		var today = LocalDate.now(clock);
+		var guests = guests();
 		model.staff(true)
 			.dataLine(directory.getMembers().size() + " members, updated " + UPDATED_TIME.format(lastSync.atZone(clock.getZone())))
 			.uploadLine(uploadLine())
 			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, today))
 			.approvals(directory.getApprovals())
-			.guests(guests());
+			.applicants(Applicant.find(directory, roster, guests))
+			.guests(guests)
+			.rosterAgeDays(rosterAgeDays());
 		if (rosterReport == null)
 		{
 			model.rosterNote(rosterNote);
@@ -834,6 +906,7 @@ public class SanguineClanPlugin extends Plugin
 		else
 		{
 			model.roster(rosterReport)
+				.recentJoins(recentJoins)
 				.inactive(inactive)
 				.inactiveDays(config.inactiveDays());
 		}
@@ -887,11 +960,13 @@ public class SanguineClanPlugin extends Plugin
 		roster = isStaff() ? readRoster() : null;
 		rosterNote = isStaff() && roster == null ? rosterProblem() : null;
 		rosterReport = null;
+		recentJoins = null;
 		inactive = null;
 		if (roster != null)
 		{
 			var inactiveDays = config.inactiveDays();
 			rosterReport = RosterReport.compare(roster, directory);
+			recentJoins = RecentJoin.find(roster, directory, LocalDate.now(clock));
 			inactive = inactiveDays > 0 ? Inactivity.find(roster, directory, inactiveDays, LocalDate.now(clock)) : null;
 		}
 	}
@@ -933,15 +1008,19 @@ public class SanguineClanPlugin extends Plugin
 		{
 			return null;
 		}
-		if (config.clanName().trim().isEmpty())
-		{
-			return "Set the clan name in the settings to upload the roster.";
-		}
 		if (uploadFailed)
 		{
 			return "The roster upload failed. It will be tried again later.";
 		}
 		return lastUploaded == null ? null : "Roster uploaded " + UPDATED_TIME.format(lastUploaded.atZone(clock.getZone()));
+	}
+
+	/** Whole days since the API was last sent a roster, this client's own uploads counted; null when it has none. */
+	private Long rosterAgeDays()
+	{
+		var received = MemberOverview.instant(directory.getRosterReceivedAt());
+		var newest = lastUploaded != null && (received == null || lastUploaded.isAfter(received)) ? lastUploaded : received;
+		return newest == null ? null : ChronoUnit.DAYS.between(newest, clock.instant());
 	}
 
 	/**
@@ -960,7 +1039,7 @@ public class SanguineClanPlugin extends Plugin
 			.map(member -> GuestEntry.of(Text.toJagexName(member.getName()), member.getWorld(), directory))
 			.sorted(Comparator.comparing((GuestEntry guest) -> !guest.isConcerning())
 				.thenComparing(GuestEntry::getName, String.CASE_INSENSITIVE_ORDER))
-			.collect(Collectors.toList());
+			.collect(Collectors.toUnmodifiableList());
 	}
 
 	/** Why the in-game member list cannot be compared, or null when it can. */
@@ -977,17 +1056,16 @@ public class SanguineClanPlugin extends Plugin
 		}
 		if (inAnotherClan())
 		{
-			return "This account is in " + Text.toJagexName(clan.getName()) + ", not " + config.clanName().trim() + ", so ranks are not compared.";
+			return "This account is in " + Text.toJagexName(clan.getName()) + ", not " + CLAN_NAME + ", so ranks are not compared.";
 		}
 		return null;
 	}
 
-	/** Whether the account's clan is not the one named in the settings. With no name set, any clan is taken for it. */
+	/** Whether the account is in a clan that is not {@link #CLAN_NAME}. */
 	private boolean inAnotherClan()
 	{
 		var clan = client.getClanSettings();
-		var wanted = config.clanName().trim();
-		return clan != null && !wanted.isEmpty() && !Names.normalize(wanted).equals(Names.normalize(clan.getName()));
+		return clan != null && !Names.normalize(CLAN_NAME).equals(Names.normalize(clan.getName()));
 	}
 
 	/** The member list of the account's clan, or null when {@link #rosterProblem()} says why not. */
@@ -1010,6 +1088,6 @@ public class SanguineClanPlugin extends Plugin
 					title == null ? NO_TITLE : title.getName(),
 					joined == null ? null : joined.toString());
 			})
-			.collect(Collectors.toList());
+			.collect(Collectors.toUnmodifiableList());
 	}
 }

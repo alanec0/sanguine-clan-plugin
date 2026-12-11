@@ -9,6 +9,7 @@ import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.QueueDispatcher;
 import okhttp3.mockwebserver.SocketPolicy;
 import org.junit.After;
 import static org.junit.Assert.assertEquals;
@@ -44,6 +45,12 @@ public class ClanApiClientTest
 	private static final String BOUNTIES = "{\"bounties\":[{\"id\":\"b1\",\"rewardClanPoints\":10,\"maxWinners\":3,\"slotsRemaining\":2,"
 		+ "\"postedAt\":\"2026-12-07T10:00:00.000Z\",\"expiresAt\":\"2026-12-07T18:00:00.000Z\","
 		+ "\"task\":{\"boss\":\"Artio\",\"metric\":\"artio\",\"alsoCounts\":[\"Callisto\"],\"onlyItems\":[\"Voidwaker Hilt\"],\"note\":null}}]}";
+	private static final String EVENTS = "{\"events\":[{\"kind\":\"boss\",\"title\":\"Boss of the Week: Vorkath\","
+		+ "\"startsAt\":\"2026-12-07T00:00:00.000Z\",\"endsAt\":\"2026-12-14T00:00:00.000Z\",\"url\":\"https://wiseoldman.net/competitions/501\"}]}";
+	private static final String ANNOUNCEMENTS = "{\"announcements\":[{\"id\":\"100\",\"channel\":\"announcements\",\"author\":\"Staff Guy\","
+		+ "\"postedAt\":\"2026-12-07T09:30:00.000Z\",\"text\":\"Raid night\\non Friday\",\"url\":\"https://discord.com/channels/9/30/100\"}]}";
+	private static final String POINTS = "{\"changes\":[{\"at\":\"2026-12-07T09:00:00.000Z\",\"points\":10,\"bucket\":\"clanPoints\","
+		+ "\"type\":\"BOUNTY\",\"description\":\"Bounty: Zulrah\",\"metric\":\"zulrah\"}]}";
 	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
 		+ "\"rankAbove\":{\"name\":\"Destroyer\",\"pointsNeeded\":25,\"progress\":0.5}}";
 	private static final String SLAYER = "{\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":true,\"endsAt\":\"2026-12-14T12:00:00.000Z\"},"
@@ -60,6 +67,8 @@ public class ClanApiClientTest
 	public void setUp() throws IOException
 	{
 		server = new MockWebServer();
+		// a request no test queued an answer for gets a 404, as from an API that lacks the resource
+		((QueueDispatcher) server.getDispatcher()).setFailFast(true);
 		server.start();
 		client = new ClanApiClient(new OkHttpClient(), new Gson());
 	}
@@ -156,14 +165,91 @@ public class ClanApiClientTest
 		assertNull(profile.getExpectedRank());
 		assertTrue(data.getRecords().getNames().isEmpty());
 
-		assertEquals(5, server.getRequestCount());
-		for (var path : Arrays.asList("/me", "/bounties", "/members/2/slayer", "/members/2/rank", "/members"))
+		assertEquals(8, server.getRequestCount());
+		for (var path : Arrays.asList("/me", "/bounties", "/members/2/slayer", "/members/2/rank", "/members", "/events", "/announcements",
+			"/members/2/points"))
 		{
 			var request = server.takeRequest();
 			assertEquals(path, request.getPath());
 			assertEquals("Bearer secret-token", request.getHeader("Authorization"));
 			assertEquals("Main One", request.getHeader("X-Account-Name"));
 		}
+	}
+
+	@Test
+	public void everyTokenAlsoDownloadsTheRunningEventsAndWhatStaffAnnounced() throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
+		server.enqueue(json(EVENTS));
+		server.enqueue(json(ANNOUNCEMENTS));
+
+		var data = (MemberData) fetch(server.url("/"));
+
+		var event = data.getEvents().get(0);
+		assertEquals("Boss of the Week: Vorkath", event.getTitle());
+		assertEquals("2026-12-14T00:00:00.000Z", event.getEndsAt());
+		assertEquals("https://wiseoldman.net/competitions/501", event.getUrl());
+		var announcement = data.getAnnouncements().get(0);
+		assertEquals("Staff Guy", announcement.getAuthor());
+		assertEquals("2026-12-07T09:30:00.000Z", announcement.getPostedAt());
+		assertEquals("Raid night\non Friday", announcement.getText());
+		assertEquals("https://discord.com/channels/9/30/100", announcement.getUrl());
+	}
+
+	@Test
+	public void aMembersTokenAlsoDownloadsTheirNewestPointChanges() throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
+		server.enqueue(json(EVENTS));
+		server.enqueue(json(ANNOUNCEMENTS));
+		server.enqueue(json(POINTS));
+
+		var data = (MemberData) fetch(server.url("/"));
+
+		assertEquals("2026-12-07T00:00:00.000Z", data.getEvents().get(0).getStartsAt());
+		var change = data.getPointChanges().get(0);
+		assertEquals("2026-12-07T09:00:00.000Z", change.getAt());
+		assertEquals(10, change.getPoints());
+		assertEquals(ApiPointChange.CLAN_POINTS, change.getBucket());
+		assertEquals("Bounty: Zulrah", change.getDescription());
+		assertEquals("zulrah", change.getMetric());
+	}
+
+	@Test
+	public void pointChangesThatCannotBeHadOrLackWhatTheApiAlwaysSendsAreLeftOutOfTheDownload() throws Exception
+	{
+		for (var answer : Arrays.asList(
+			new MockResponse().setResponseCode(502),
+			json("{\"changes\":[{\"at\":\"2026-12-07T09:00:00.000Z\",\"points\":10}]}")))
+		{
+			enqueueMemberPart(ME_MEMBER);
+			server.enqueue(json(PROFILES));
+			server.enqueue(json(EVENTS));
+			server.enqueue(json(ANNOUNCEMENTS));
+			server.enqueue(answer);
+
+			var data = (MemberData) fetch(server.url("/"));
+
+			assertEquals(1, data.getEvents().size());
+			assertNull(data.getPointChanges());
+		}
+	}
+
+	@Test
+	public void eventsAndAnnouncementsThatCannotBeHadAreLeftOutOfTheDownload() throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
+		server.enqueue(new MockResponse().setResponseCode(502));
+		server.enqueue(json("{\"announcements\":[{\"author\":\"Staff Guy\"}]}"));
+
+		var data = (MemberData) fetch(server.url("/"));
+
+		assertEquals(1, data.getBounties().size());
+		assertNull(data.getEvents());
+		assertNull(data.getAnnouncements());
 	}
 
 	@Test
@@ -234,7 +320,7 @@ public class ClanApiClientTest
 
 		assertNull(data.getSlayer());
 		assertNull(data.getRank());
-		assertEquals(3, server.getRequestCount());
+		assertEquals(5, server.getRequestCount());
 	}
 
 	@Test
@@ -267,8 +353,9 @@ public class ClanApiClientTest
 		assertTrue(renamed.isAlt());
 		assertEquals("Gone Away", data.getRosterCheck().getLeftClan().get(0).getRsn());
 
-		assertEquals(8, server.getRequestCount());
-		for (var path : Arrays.asList("/me", "/bounties", "/members/1/slayer", "/members/1/rank", "/members", "/known-names", "/approvals", "/roster-check"))
+		assertEquals(11, server.getRequestCount());
+		for (var path : Arrays.asList("/me", "/bounties", "/members/1/slayer", "/members/1/rank", "/members", "/known-names", "/approvals", "/roster-check",
+			"/events", "/announcements", "/members/1/points"))
 		{
 			var request = server.takeRequest();
 			assertEquals("GET", request.getMethod());

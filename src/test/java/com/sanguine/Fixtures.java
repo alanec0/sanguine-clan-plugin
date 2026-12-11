@@ -1,10 +1,14 @@
 package com.sanguine;
 
+import com.google.gson.Gson;
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiApprovalQueue;
 import com.sanguine.api.ApiBounty;
+import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMe;
 import com.sanguine.api.ApiMember;
+import com.sanguine.api.ApiPointChange;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ApiRosterCheck;
 import com.sanguine.api.ApiSlayer;
@@ -14,46 +18,47 @@ import com.sanguine.api.MemberData;
 import com.sanguine.api.RosterMember;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 final class Fixtures
 {
 	static final Instant NOW = Instant.parse("2026-12-07T12:00:00Z");
 	static final LocalDate TODAY = LocalDate.parse("2026-12-07");
+	private static final Gson GSON = new Gson();
 
 	private Fixtures()
 	{
 	}
 
+	/**
+	 * A copy of something the API serves with some of its fields replaced, read back from JSON as the plugin reads it.
+	 *
+	 * @param fields the names the API gives the fields, each followed by its new value; null for a field it leaves out
+	 */
+	static <T> T with(T served, Object... fields)
+	{
+		var json = GSON.toJsonTree(served).getAsJsonObject();
+		for (var i = 0; i < fields.length; i += 2)
+		{
+			json.add((String) fields[i], GSON.toJsonTree(fields[i + 1]));
+		}
+		@SuppressWarnings("unchecked")
+		var type = (Class<T>) served.getClass();
+		return GSON.fromJson(json, type);
+	}
+
 	/** A member with 250 points, 40 clan points and 12 slayer tasks; each alt is due the same rank as the main. */
 	static ApiMember member(String rsn, String expectedRank, String... alts)
 	{
-		var altRecords = new ArrayList<ApiMember.ApiAlt>();
-		for (var altRsn : alts)
-		{
-			var alt = new ApiMember.ApiAlt();
-			alt.setRsn(altRsn);
-			alt.setExpectedRank(expectedRank);
-			altRecords.add(alt);
-		}
-		var member = new ApiMember();
-		member.setRsn(rsn);
-		member.setPoints(250);
-		member.setClanPoints(40);
-		member.setSlayerTasksCompleted(12);
-		member.setExpectedRank(expectedRank);
-		member.setAlts(altRecords);
-		return member;
+		var altRecords = Arrays.stream(alts).map(alt -> new ApiMember.ApiAlt(alt, expectedRank)).collect(Collectors.toList());
+		return new ApiMember(null, rsn, 250, 40, 12, null, null, expectedRank, altRecords);
 	}
 
 	static ApiMember dated(ApiMember member, String joinedAt, String lastActivityAt)
 	{
-		member.setJoinedAt(joinedAt);
-		member.setLastActivityAt(lastActivityAt);
-		return member;
+		return with(member, "joinedAt", joinedAt, "lastActivityAt", lastActivityAt);
 	}
 
 	static ApiKnownName known(String rsn, String kind)
@@ -63,45 +68,22 @@ final class Fixtures
 
 	static ApiKnownName known(String rsn, String kind, String ownerRsn, String blacklistReason)
 	{
-		var name = new ApiKnownName();
-		name.setRsn(rsn);
-		name.setKind(kind);
-		name.setOwnerRsn(ownerRsn);
-		name.setBlacklistReason(blacklistReason);
-		return name;
+		return new ApiKnownName(rsn, kind, null, ownerRsn, blacklistReason);
 	}
 
 	static ApiApprovalQueue queue(String label, int count, String url)
 	{
-		var queue = new ApiApprovalQueue();
-		queue.setLabel(label);
-		queue.setCount(count);
-		queue.setUrl(url);
-		return queue;
+		return new ApiApprovalQueue(label, count, url);
 	}
 
 	static ApiRosterCheck.NameChange renamed(String oldRsn, String newRsn, boolean alt)
 	{
-		var change = new ApiRosterCheck.NameChange();
-		change.setOldRsn(oldRsn);
-		change.setNewRsn(newRsn);
-		change.setAlt(alt);
-		return change;
+		return new ApiRosterCheck.NameChange(null, oldRsn, newRsn, alt);
 	}
 
 	static ApiRosterCheck rosterCheck(List<ApiRosterCheck.NameChange> nameChanges, String... leftClan)
 	{
-		var departed = new ArrayList<ApiRosterCheck.Departed>();
-		for (var rsn : leftClan)
-		{
-			var member = new ApiRosterCheck.Departed();
-			member.setRsn(rsn);
-			departed.add(member);
-		}
-		var check = new ApiRosterCheck();
-		check.setNameChanges(nameChanges);
-		check.setLeftClan(departed);
-		return check;
+		return new ApiRosterCheck(null, nameChanges, Arrays.stream(leftClan).map(ApiRosterCheck.Departed::new).collect(Collectors.toList()));
 	}
 
 	static RosterMember inGame(String rsn, String rank)
@@ -109,81 +91,70 @@ final class Fixtures
 		return new RosterMember(rsn, rank, "2021-06-19");
 	}
 
+	/** A task assigned at 08:00, for which any drop counts. */
 	static ApiTask task(String boss)
 	{
-		var task = new ApiTask();
-		task.setBoss(boss);
-		task.setAlsoCounts(Collections.emptyList());
-		task.setOnlyItems(Collections.emptyList());
-		task.setAssignedAt("2026-12-07T08:00:00.000Z");
-		return task;
+		return new ApiTask(boss, null, List.of(), List.of(), null, "2026-12-07T08:00:00.000Z", null, false);
 	}
 
 	/** A bounty of 10 clan points for one winner. */
 	static ApiBounty bounty(String id, ApiTask task, String expiresAt)
 	{
-		var bounty = new ApiBounty();
-		bounty.setId(id);
-		bounty.setTask(task);
-		bounty.setRewardClanPoints(10);
-		bounty.setMaxWinners(1);
-		bounty.setSlotsRemaining(1);
-		bounty.setExpiresAt(expiresAt);
-		return bounty;
+		return new ApiBounty(id, task, 10, 1, 1, expiresAt);
+	}
+
+	/** @param metric null for an event that is about no one boss, skill or raid */
+	static ApiEvent event(String title, String metric, String endsAt, String url)
+	{
+		return new ApiEvent(title, metric, null, endsAt, url);
+	}
+
+	static ApiEvent began(ApiEvent event, String startsAt)
+	{
+		return with(event, "startsAt", startsAt);
+	}
+
+	/** @param metric null for a change that came from no boss or raid */
+	static ApiPointChange pointChange(String at, int points, String bucket, String description, String metric)
+	{
+		return new ApiPointChange(at, points, bucket, description, metric);
+	}
+
+	static ApiAnnouncement announcement(String author, String postedAt, String text)
+	{
+		return new ApiAnnouncement(author, postedAt, text, "https://discord.com/channels/9/30/100");
 	}
 
 	/** The standing event, four tasks done and two skips in hand. */
 	static ApiSlayer slayer(ApiTask task)
 	{
-		var event = new ApiSlayer.Event();
-		event.setName("Sanguine Slayer");
-		var slayer = new ApiSlayer();
-		slayer.setEvent(event);
-		slayer.setTask(task);
-		slayer.setTasksCompleted(4);
-		slayer.setSkips(2);
-		return slayer;
+		return new ApiSlayer(new ApiSlayer.Event("Sanguine Slayer", false, null), task, 4, 2);
 	}
 
 	/** @param discordId null for a token that belongs to no member */
 	static ApiMe me(String discordId)
 	{
-		var me = new ApiMe();
-		me.setDiscordId(discordId);
-		return me;
+		return new ApiMe(discordId, false);
 	}
 
 	/** Halfway to the next rank. @param nextRank null at the top rank */
 	static ApiRank rank(String pointsRank, String nextRank, int pointsNeeded)
 	{
-		var rank = new ApiRank();
-		rank.setPointsRank(pointsRank);
-		if (nextRank != null)
-		{
-			var next = new ApiRank.Above();
-			next.setName(nextRank);
-			next.setPointsNeeded(pointsNeeded);
-			next.setProgress(0.5);
-			rank.setRankAbove(next);
-		}
-		return rank;
+		return new ApiRank(null, pointsRank, nextRank == null ? null : new ApiRank.Above(nextRank, pointsNeeded, 0.5));
 	}
 
 	/** What a member who is not staff downloads: of the records, the members only and no rank they are due. */
 	static MemberData memberDownload(ApiSlayer slayer, ApiBounty... bounties)
 	{
-		var own = member("Main One", null, "Alt_One");
-		own.setDiscordId("1");
-		var profiles = new ClanData(Arrays.asList(own), new ArrayList<>(), null, null);
+		var own = with(member("Main One", null, "Alt_One"), "discordId", "1");
+		var profiles = new ClanData(List.of(own), List.of(), null, null);
 		return new MemberData(me("1"), Arrays.asList(bounties), slayer, null, profiles);
 	}
 
 	/** What staff download, with no bounty open and no slayer event running. */
 	static MemberData staffDownload(ClanData records)
 	{
-		var me = me("1");
-		me.setStaff(true);
-		return new MemberData(me, new ArrayList<>(), null, null, records);
+		return new MemberData(new ApiMe("1", true), List.of(), null, null, records);
 	}
 
 	static ClanDirectory directory(List<ApiMember> members, List<ApiKnownName> names)

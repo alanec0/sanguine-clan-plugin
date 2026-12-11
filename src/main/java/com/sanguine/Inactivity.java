@@ -50,7 +50,7 @@ final class Inactivity
 			.map(member -> entry(member, today))
 			.filter(entry -> entry != null && entry.getDays() >= thresholdDays)
 			.sorted(Comparator.comparingLong(Entry::getDays).reversed().thenComparing(Entry::getName, String.CASE_INSENSITIVE_ORDER))
-			.collect(Collectors.toList());
+			.collect(Collectors.toUnmodifiableList());
 	}
 
 	/** Null for a member with no date at all: nothing can be said either way. */

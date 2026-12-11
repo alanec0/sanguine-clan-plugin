@@ -5,13 +5,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +44,15 @@ public class ClanApiClient
 		AtomicBoolean stopped = new AtomicBoolean();
 	}
 
+	/** The body of POST /members/{id}/slayer/tasks. */
+	@Value
+	private static class TaskRequest
+	{
+		boolean skip;
+		/** Left out of the body when null. */
+		String replacing;
+	}
+
 	@Inject
 	ClanApiClient(OkHttpClient httpClient, Gson gson)
 	{
@@ -60,8 +69,9 @@ public class ClanApiClient
 
 	/**
 	 * Downloads what every member gets (the token's owner, the open bounties, their slayer
-	 * standing, their rank, the members) and, for a staff token, the rest of the clan's records,
-	 * one request after the other.
+	 * standing, their rank, the members), for a staff token the rest of the clan's records, and
+	 * last the running events, the announcements and the member's newest point changes, one
+	 * request after the other. Those last three are optional: each is null when it cannot be had.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -73,7 +83,10 @@ public class ClanApiClient
 				getSlayer(download, me, (slayer, slayerFailed) ->
 					getRank(download, me, rank ->
 						fetchRecords(download, me.isStaff(), onFailure, records ->
-							onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records)))))));
+							getOptional(download, "events", list("events", ApiEvent[].class, ClanApiClient::complete), (events, eventsFailed) ->
+								getOptional(download, "announcements", list("announcements", ApiAnnouncement[].class, ClanApiClient::complete), (announcements, announcementsFailed) ->
+									getPointChanges(download, me, pointChanges ->
+										onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges))))))))));
 		return () -> download.getStopped().set(true);
 	}
 
@@ -86,6 +99,18 @@ public class ClanApiClient
 			return;
 		}
 		get(download, "members/" + me.getDiscordId() + "/rank", object(ApiRank.class, ClanApiClient::complete), true,
+			failure -> then.accept(null), then);
+	}
+
+	/** Optional: null for a token that belongs to no member, and when they cannot be had. */
+	private void getPointChanges(Download download, ApiMe me, Consumer<List<ApiPointChange>> then)
+	{
+		if (me.getDiscordId() == null)
+		{
+			then.accept(null);
+			return;
+		}
+		get(download, "members/" + me.getDiscordId() + "/points", list("changes", ApiPointChange[].class, ClanApiClient::complete), true,
 			failure -> then.accept(null), then);
 	}
 
@@ -111,7 +136,7 @@ public class ClanApiClient
 		{
 			if (!staff)
 			{
-				onSuccess.accept(new ClanData(members, Collections.emptyList(), null, null));
+				onSuccess.accept(new ClanData(members, List.of(), null, null));
 				return;
 			}
 			get(download, "known-names", list("names", ApiKnownName[].class, ClanApiClient::complete), false, onFailure, names ->
@@ -165,14 +190,8 @@ public class ClanApiClient
 	public void rollSlayerTask(HttpUrl baseUrl, Credentials credentials, String discordId, boolean skip, String replacing,
 		Consumer<TaskRoll> onDone)
 	{
-		var wanted = new JsonObject();
-		wanted.addProperty("skip", skip);
-		if (replacing != null)
-		{
-			wanted.addProperty("replacing", replacing);
-		}
 		var request = request(baseUrl, credentials, "members/" + discordId + "/slayer/tasks")
-			.post(RequestBody.create(JSON, gson.toJson(wanted)))
+			.post(RequestBody.create(JSON, gson.toJson(new TaskRequest(skip, replacing))))
 			.build();
 		onceOnlyClient.newCall(request).enqueue(new Callback()
 		{
@@ -228,26 +247,13 @@ public class ClanApiClient
 		}
 	}
 
-	/** Maps the {@code reason} of a 409 to an outcome. */
+	/** The outcome named by the {@code reason} of a 409. */
 	private static TaskRoll.Outcome refusalOf(String reason)
 	{
-		if ("TASK_IN_HAND".equals(reason))
-		{
-			return TaskRoll.Outcome.TASK_IN_HAND;
-		}
-		if ("NO_SKIPS".equals(reason))
-		{
-			return TaskRoll.Outcome.NO_SKIPS;
-		}
-		if ("ALREADY_ROLLED".equals(reason))
-		{
-			return TaskRoll.Outcome.ALREADY_ROLLED;
-		}
-		if ("TASK_CHANGED".equals(reason))
-		{
-			return TaskRoll.Outcome.TASK_CHANGED;
-		}
-		return TaskRoll.Outcome.REFUSED;
+		return Stream.of(TaskRoll.Outcome.TASK_IN_HAND, TaskRoll.Outcome.NO_SKIPS, TaskRoll.Outcome.ALREADY_ROLLED, TaskRoll.Outcome.TASK_CHANGED)
+			.filter(outcome -> outcome.name().equals(reason))
+			.findFirst()
+			.orElse(TaskRoll.Outcome.REFUSED);
 	}
 
 	/** The string at {@code field}; null when there is none. */
@@ -274,7 +280,7 @@ public class ClanApiClient
 		{
 			var items = gson.fromJson(body.get(field), type);
 			return items != null && Arrays.stream(items).allMatch(item -> item != null && complete.test(item))
-				? Arrays.asList(items)
+				? List.of(items)
 				: null;
 		};
 	}
@@ -306,6 +312,21 @@ public class ClanApiClient
 	private static boolean complete(ApiRank rank)
 	{
 		return rank.getRankAbove() == null || rank.getRankAbove().getName() != null;
+	}
+
+	private static boolean complete(ApiEvent event)
+	{
+		return event.getTitle() != null;
+	}
+
+	private static boolean complete(ApiAnnouncement announcement)
+	{
+		return announcement.getAuthor() != null && announcement.getText() != null;
+	}
+
+	private static boolean complete(ApiPointChange change)
+	{
+		return change.getDescription() != null;
 	}
 
 	private static boolean complete(ApiKnownName name)

@@ -38,6 +38,8 @@ public class GuestEntryTest
 		assertTrue(guest("Who Dis").isConcerning());
 		assertTrue(guest("Bad Egg").isConcerning());
 		assertTrue(guest("Not Joined").isConcerning());
+		// an applicant in the chat is someone to invite
+		assertTrue(guest("New Person").isConcerning());
 		assertFalse(guest("Alt One").isConcerning());
 		assertFalse(guest("Lurker").isConcerning());
 	}

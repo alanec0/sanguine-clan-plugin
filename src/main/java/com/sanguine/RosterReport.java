@@ -1,11 +1,14 @@
 package com.sanguine;
 
+import com.sanguine.api.ApiKnownName;
+import com.sanguine.api.ApiMember;
 import com.sanguine.api.RosterMember;
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Value;
 
 /** The in-game clan member list compared with the clan's records. */
@@ -41,6 +44,14 @@ class RosterReport
 		String oldName;
 		String newName;
 		boolean alt;
+		/** Whose account it is; null when the API did not say. */
+		String discordId;
+
+		/** The bot command that records the new name; null for a main, whose record is their Discord nickname. */
+		String command()
+		{
+			return alt && discordId != null ? BotCommands.renameAlt(discordId, oldName, newName) : null;
+		}
 	}
 
 	/** Accounts whose in-game rank is not the one their points earn. */
@@ -62,80 +73,68 @@ class RosterReport
 
 	static RosterReport compare(List<RosterMember> roster, ClanDirectory directory)
 	{
-		var mismatches = new ArrayList<RankMismatch>();
-		var unknown = new ArrayList<String>();
-		var blacklisted = new ArrayList<Blacklisted>();
-		var inClan = new HashSet<String>();
+		var mismatches = roster.stream()
+			.flatMap(member -> Stream.ofNullable(directory.account(member.getRsn()))
+				.filter(account -> account.getExpectedRank() != null && !account.getExpectedRank().equalsIgnoreCase(member.getRank()))
+				.map(account -> new RankMismatch(member.getRsn(), member.getRank(), account.getExpectedRank(),
+					account.isAlt() ? account.getOwner().getRsn() : null)))
+			.sorted(Comparator.comparing(RankMismatch::getName, String.CASE_INSENSITIVE_ORDER))
+			.collect(Collectors.toUnmodifiableList());
+		var blacklisted = roster.stream()
+			.flatMap(member -> Stream.ofNullable(directory.known(member.getRsn()))
+				.filter(ApiKnownName::isBlacklisted)
+				.map(known -> new Blacklisted(member.getRsn(), known.getBlacklistReason() == null ? "" : known.getBlacklistReason().trim())))
+			.sorted(Comparator.comparing(Blacklisted::getName, String.CASE_INSENSITIVE_ORDER))
+			.collect(Collectors.toUnmodifiableList());
 
-		for (var member : roster)
-		{
-			var name = member.getRsn();
-			inClan.add(Names.normalize(name));
-
-			var known = directory.known(name);
-			if (known != null && known.isBlacklisted())
-			{
-				blacklisted.add(new Blacklisted(name, known.getBlacklistReason() == null ? "" : known.getBlacklistReason().trim()));
-			}
-
-			var account = directory.account(name);
-			if (account == null)
-			{
-				// an applicant who has been invited but not verified yet is expected here
-				if (Standing.of(known) != Standing.APPLICANT)
-				{
-					unknown.add(name);
-				}
-			}
-			else if (account.getExpectedRank() != null && !account.getExpectedRank().equalsIgnoreCase(member.getRank()))
-			{
-				mismatches.add(new RankMismatch(name, member.getRank(), account.getExpectedRank(),
-					account.isAlt() ? account.getOwner().getRsn() : null));
-			}
-		}
-
-		var missing = new ArrayList<String>();
-		for (var member : directory.getMembers())
-		{
-			if (!inClan.contains(Names.normalize(member.getRsn())))
-			{
-				missing.add(member.getRsn());
-			}
-		}
+		var inClan = names(roster.stream().map(RosterMember::getRsn));
+		// an applicant who has been invited but not verified yet is expected in the clan
+		var unrecorded = roster.stream()
+			.map(RosterMember::getRsn)
+			.filter(name -> directory.account(name) == null && Standing.of(directory.known(name)) != Standing.APPLICANT)
+			.collect(Collectors.toUnmodifiableList());
+		var absent = directory.getMembers().stream()
+			.map(ApiMember::getRsn)
+			.filter(in(inClan).negate())
+			.collect(Collectors.toUnmodifiableList());
 
 		// The API checked the roster it was last sent, which may be older than this one, so
 		// only what still shows here is taken from it.
-		var nameChanges = new ArrayList<NameChange>();
-		for (var change : directory.getNameChanges())
-		{
-			if (!inClan.contains(Names.normalize(change.getOldRsn())) && removeName(unknown, change.getNewRsn()))
-			{
-				removeName(missing, change.getOldRsn());
-				nameChanges.add(new NameChange(change.getOldRsn(), change.getNewRsn(), change.isAlt()));
-			}
-		}
-		var left = new ArrayList<String>();
-		for (var departed : directory.getLeftClan())
-		{
-			if (removeName(missing, departed))
-			{
-				left.add(departed);
-			}
-		}
-
-		mismatches.sort(Comparator.comparing(RankMismatch::getName, String.CASE_INSENSITIVE_ORDER));
-		blacklisted.sort(Comparator.comparing(Blacklisted::getName, String.CASE_INSENSITIVE_ORDER));
-		nameChanges.sort(Comparator.comparing(NameChange::getNewName, String.CASE_INSENSITIVE_ORDER));
-		left.sort(String.CASE_INSENSITIVE_ORDER);
-		unknown.sort(String.CASE_INSENSITIVE_ORDER);
-		missing.sort(String.CASE_INSENSITIVE_ORDER);
+		var unrecordedNames = names(unrecorded.stream());
+		var nameChanges = directory.getNameChanges().stream()
+			.filter(change -> !inClan.contains(Names.normalize(change.getOldRsn())) && unrecordedNames.contains(Names.normalize(change.getNewRsn())))
+			.map(change -> new NameChange(change.getOldRsn(), change.getNewRsn(), change.isAlt(), change.getDiscordId()))
+			.sorted(Comparator.comparing(NameChange::getNewName, String.CASE_INSENSITIVE_ORDER))
+			.collect(Collectors.toUnmodifiableList());
+		var renamedFrom = names(nameChanges.stream().map(NameChange::getOldName));
+		var renamedTo = names(nameChanges.stream().map(NameChange::getNewName));
+		var left = directory.getLeftClan().stream()
+			.filter(in(names(absent.stream())))
+			.filter(in(renamedFrom).negate())
+			.sorted(String.CASE_INSENSITIVE_ORDER)
+			.collect(Collectors.toUnmodifiableList());
+		var unknown = unrecorded.stream()
+			.filter(in(renamedTo).negate())
+			.sorted(String.CASE_INSENSITIVE_ORDER)
+			.collect(Collectors.toUnmodifiableList());
+		var missing = absent.stream()
+			.filter(in(renamedFrom).negate())
+			.filter(in(names(left.stream())).negate())
+			.sorted(String.CASE_INSENSITIVE_ORDER)
+			.collect(Collectors.toUnmodifiableList());
 		return new RosterReport(mismatches, blacklisted, nameChanges, left, unknown, missing, directory.isRosterCheckFailed());
 	}
 
-	private static boolean removeName(List<String> names, String name)
+	/** The names in the form they are compared in. */
+	private static Set<String> names(Stream<String> names)
 	{
-		var wanted = Names.normalize(name);
-		return names.removeIf(candidate -> Names.normalize(candidate).equals(wanted));
+		return names.map(Names::normalize).collect(Collectors.toUnmodifiableSet());
+	}
+
+	/** Whether a name is one of {@code names}, however it is spelled. */
+	private static Predicate<String> in(Set<String> names)
+	{
+		return name -> names.contains(Names.normalize(name));
 	}
 
 	/** One line per rank change, e.g. "Alt One (alt of Main One): Natural -> Sage". */

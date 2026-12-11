@@ -1,13 +1,13 @@
 package com.sanguine.api;
 
-import lombok.Data;
+import lombok.Value;
 
 /** One kind of thing waiting on staff, from GET /approvals. */
-@Data
+@Value
 public class ApiApprovalQueue
 {
-	private String label;
-	private int count;
+	String label;
+	int count;
 	/** Where staff deal with it; null when the API has no link. */
-	private String url;
+	String url;
 }

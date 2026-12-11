@@ -121,11 +121,23 @@ public interface SanguineClanConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "eventNotice",
+		name = "Chat notice for events",
+		description = "Show a chat message, visible only to you, when a clan event starts or a vote for one opens, or did in the last day",
+		section = memberSection,
+		position = 2
+	)
+	default boolean eventNotice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "taskInfoBox",
 		name = "Slayer task infobox",
 		description = "Show your slayer task as an infobox on the game screen",
 		section = memberSection,
-		position = 2
+		position = 3
 	)
 	default boolean taskInfoBox()
 	{
@@ -137,7 +149,7 @@ public interface SanguineClanConfig extends Config
 		name = "Bounty infobox",
 		description = "While a bounty is open, show an infobox on the game screen that lists the open bounties on hover",
 		section = memberSection,
-		position = 3
+		position = 4
 	)
 	default boolean bountyInfoBox()
 	{
@@ -150,24 +162,34 @@ public interface SanguineClanConfig extends Config
 		description = "Add \"Sanguine lookup\" to the right-click menu of player names in chat and the clan and friends lists."
 			+ " It shows a member's points, slayer tasks and alts; staff also see the clan's records.",
 		section = memberSection,
-		position = 4
+		position = 5
 	)
 	default boolean lookupMenu()
 	{
 		return true;
 	}
 
+	String COLLAPSED_SECTIONS = "collapsedSections";
+
 	@ConfigItem(
-		keyName = "clanName",
-		name = "Clan name",
-		description = "Only compare ranks and check guests when logged in to this clan. Required for the roster upload.",
-		section = moderationSection,
-		position = 0
+		keyName = COLLAPSED_SECTIONS,
+		name = "Collapsed sections",
+		description = "The sections of the side panel that are hidden under their header, one per line",
+		hidden = true,
+		section = memberSection,
+		position = 6
 	)
-	default String clanName()
+	default String collapsedSections()
 	{
-		return "Sanguine PvM";
+		return "";
 	}
+
+	@ConfigItem(
+		keyName = COLLAPSED_SECTIONS,
+		name = "",
+		description = ""
+	)
+	void collapsedSections(String titles);
 
 	@ConfigItem(
 		keyName = "uploadRoster",
@@ -185,7 +207,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "guestNotice",
 		name = "Chat notice for guests",
-		description = "Show a chat message, visible only to you, when a guest joins the clan chat",
+		description = "Show a chat message, visible only to you, when a guest joins the clan chat. Applicants count with the unknown and blacklisted.",
 		section = moderationSection,
 		position = 2
 	)
@@ -194,13 +216,26 @@ public interface SanguineClanConfig extends Config
 		return GuestNotice.UNKNOWN_ONLY;
 	}
 
+	@ConfigItem(
+		keyName = "approvalNotice",
+		name = "Chat notice for work waiting",
+		description = "Show a chat message, visible only to you, when more applications or submissions are waiting on staff than before,"
+			+ " and for what is waiting as you log in",
+		section = moderationSection,
+		position = 3
+	)
+	default boolean approvalNotice()
+	{
+		return true;
+	}
+
 	@Range(min = 0, max = 730)
 	@ConfigItem(
 		keyName = "inactiveDays",
 		name = "Quiet after (days)",
 		description = "List members in the in-game clan with nothing recorded for this many days. 0 turns the list off.",
 		section = moderationSection,
-		position = 3
+		position = 4
 	)
 	default int inactiveDays()
 	{

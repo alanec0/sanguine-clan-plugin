@@ -27,26 +27,19 @@ class GuestEntry
 	/** Whether staff would want to know this guest is here. */
 	boolean isConcerning()
 	{
-		return blacklisted || standing == Standing.UNKNOWN;
+		return blacklisted || standing == Standing.UNKNOWN || standing == Standing.APPLICANT;
 	}
 
 	/** e.g. "Member's alt (Zezima)", "Blacklisted: scammed", "Clan member, blacklisted: left owing". */
 	String describe()
 	{
-		var text = standing.getLabel();
-		if (standing == Standing.ALT && ownerRsn != null)
-		{
-			text += " (" + ownerRsn + ")";
-		}
+		var label = standing == Standing.ALT && ownerRsn != null ? standing.getLabel() + " (" + ownerRsn + ")" : standing.getLabel();
 		if (!blacklisted)
 		{
-			return text;
+			return label;
 		}
-		if (standing != Standing.BLACKLISTED)
-		{
-			text += ", blacklisted";
-		}
+		var flagged = standing == Standing.BLACKLISTED ? label : label + ", blacklisted";
 		var reason = blacklistReason == null ? "" : blacklistReason.trim();
-		return reason.isEmpty() ? text : text + ": " + reason;
+		return reason.isEmpty() ? flagged : flagged + ": " + reason;
 	}
 }

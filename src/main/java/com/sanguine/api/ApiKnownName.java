@@ -1,9 +1,9 @@
 package com.sanguine.api;
 
-import lombok.Data;
+import lombok.Value;
 
 /** An in-game name the clan can account for, from GET /known-names. */
-@Data
+@Value
 public class ApiKnownName
 {
 	public static final String KIND_MEMBER = "member";
@@ -13,12 +13,14 @@ public class ApiKnownName
 
 	public static final String KIND_BLACKLISTED = "blacklisted";
 
-	private String rsn;
-	private String kind;
+	String rsn;
+	String kind;
+	/** Whose name it is; null for a name that is only on the blacklist. */
+	String discordId;
 	/** For alts: the main name of the account's owner. */
-	private String ownerRsn;
+	String ownerRsn;
 	/** Set when the name is on the blacklist, whatever its kind. */
-	private String blacklistReason;
+	String blacklistReason;
 
 	public boolean isBlacklisted()
 	{

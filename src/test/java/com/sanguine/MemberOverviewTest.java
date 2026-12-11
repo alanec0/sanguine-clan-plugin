@@ -1,7 +1,11 @@
 package com.sanguine;
 
 import static com.sanguine.Fixtures.NOW;
+import static com.sanguine.Fixtures.with;
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiBounty;
+import com.sanguine.api.ApiEvent;
+import com.sanguine.api.ApiPointChange;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ClanData;
@@ -10,6 +14,9 @@ import com.sanguine.api.TaskRoll;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -32,7 +39,7 @@ public class MemberOverviewTest
 	private static MemberOverview ranked(ApiRank rank)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords()), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -46,14 +53,12 @@ public class MemberOverviewTest
 		assertEquals("Rank: Hellcat", ranked("Hellcat", null, 0).getRank());
 		assertNull(ranked("Hellcat", null, 0).getProgress());
 		// a point short of the next rank, which the API rounds to the whole way
-		var nearly = Fixtures.rank("Beast", "Hellcat", 1);
-		nearly.getRankAbove().setProgress(1);
+		var nearly = new ApiRank(null, "Beast", new ApiRank.Above("Hellcat", 1, 1));
 		assertEquals(99, ranked(nearly).getProgress().getPercent());
 		// points below the lowest rank
 		assertEquals(new MemberOverview.Progress("", "Natural", "1 to Natural", 50), ranked(null, "Natural", 1).getProgress());
 		// a Grandmaster, whose rank is not a points rank
-		var grandmaster = new ApiRank();
-		grandmaster.setExpectedRank("Wrath");
+		var grandmaster = new ApiRank("Wrath", null, null);
 		assertEquals("Rank: Wrath", ranked(grandmaster).getRank());
 		assertNull(ranked(grandmaster).getProgress());
 		// a download whose rank request failed
@@ -65,12 +70,9 @@ public class MemberOverviewTest
 	@Test
 	public void aBossCarriesTheIconRuneLiteListsItUnderAndNoneWhenItListsNone()
 	{
-		var known = Fixtures.task("K'ril Tsutsaroth");
-		known.setMetric("kril_tsutsaroth");
-		var tooNew = Fixtures.task("Some New Boss");
-		tooNew.setMetric("some_new_boss");
-		var notABoss = Fixtures.task("Slayer");
-		notABoss.setMetric("slayer");
+		var known = with(Fixtures.task("K'ril Tsutsaroth"), "metric", "kril_tsutsaroth");
+		var tooNew = with(Fixtures.task("Some New Boss"), "metric", "some_new_boss");
+		var notABoss = with(Fixtures.task("Slayer"), "metric", "slayer");
 
 		var overview = overview(Fixtures.slayer(known), Fixtures.bounty("b1", tooNew, null),
 			Fixtures.bounty("b2", notABoss, null), Fixtures.bounty("b3", Fixtures.task("Zulrah"), null));
@@ -86,13 +88,9 @@ public class MemberOverviewTest
 	@Test
 	public void aBountySaysWhatItPaysWhenItEndsAndWhatCounts()
 	{
-		var task = Fixtures.task("Artio");
-		task.setAlsoCounts(Collections.singletonList("Callisto"));
-		task.setOnlyItems(Collections.singletonList("Voidwaker Hilt"));
-		task.setNote("Bring a friend.");
-		var shared = Fixtures.bounty("b1", task, "2026-12-07T18:30:00.000Z");
-		shared.setMaxWinners(3);
-		shared.setSlotsRemaining(2);
+		var task = with(Fixtures.task("Artio"),
+			"alsoCounts", List.of("Callisto"), "onlyItems", List.of("Voidwaker Hilt"), "note", "Bring a friend.");
+		var shared = with(Fixtures.bounty("b1", task, "2026-12-07T18:30:00.000Z"), "maxWinners", 3, "slotsRemaining", 2);
 
 		var card = overview(null, shared).getBounties().get(0);
 
@@ -113,10 +111,120 @@ public class MemberOverviewTest
 		assertEquals(Arrays.asList("10 clan points", "Open until claimed"), overview.getBounties().get(1).getDetails());
 	}
 
+	private static MemberOverview withNews(List<ApiEvent> events, List<ApiAnnouncement> announcements)
+	{
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null), NOW, ZoneOffset.UTC);
+	}
+
+	private static MemberOverview withPoints(ApiPointChange... changes)
+	{
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes)), NOW, ZoneOffset.UTC);
+	}
+
+	@Test
+	public void aPointChangeSaysHowManyOfWhichPointsWhenAndWhatFor()
+	{
+		var recent = withPoints(
+			Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, ApiPointChange.CLAN_POINTS, "Bounty: Zulrah", "zulrah"),
+			Fixtures.pointChange("2026-12-05T20:30:00.000Z", 1, "points", "Drop: Onyx", null),
+			Fixtures.pointChange("2026-12-04T20:30:00.000Z", -3, ApiPointChange.CLAN_POINTS, "Task skips bought", null)).getRecentPoints();
+
+		assertEquals(Arrays.asList(
+			new MemberOverview.Post("+10 clan points, 09:00", HiscoreSkill.ZULRAH.getSpriteId(), Collections.singletonList("Bounty: Zulrah"), null),
+			new MemberOverview.Post("+1 point, 5 Dec 20:30", null, Collections.singletonList("Drop: Onyx"), null),
+			new MemberOverview.Post("-3 clan points, 4 Dec 20:30", null, Collections.singletonList("Task skips bought"), null)), recent);
+	}
+
+	@Test
+	public void thereAreNoPointChangesWhenTheApiCouldNotSay()
+	{
+		assertTrue(withNews(null, null).getRecentPoints().isEmpty());
+	}
+
+	@Test
+	public void theLeaderboardListsTheTopTenUnderTheMembersOwnPlaceAndMembersLevelOnPointsShareOne()
+	{
+		var others = Stream.of(5120, 900, 900, 300, 260, 259, 258, 257, 256, 255)
+			.map(points -> with(Fixtures.member("Has " + points, null), "points", points));
+		var members = Stream.concat(others, Stream.of(
+				with(Fixtures.member("Main One", null), "discordId", "1"),
+				with(Fixtures.member("No Record", null), "points", null)))
+			.collect(Collectors.toList());
+		var data = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, null, new ClanData(members, Collections.emptyList(), null, null));
+
+		assertEquals(new MemberOverview.Post("You are #11 of 11", null,
+			Arrays.asList("1. Has 5120: 5,120", "2. Has 900: 900", "2. Has 900: 900", "4. Has 300: 300", "5. Has 260: 260",
+				"6. Has 259: 259", "7. Has 258: 258", "8. Has 257: 257", "9. Has 256: 256", "10. Has 255: 255"), null),
+			MemberOverview.of(data, NOW, ZoneOffset.UTC).getLeaderboard());
+	}
+
+	@Test
+	public void aTokenThatBelongsToNoMemberHasNoPlaceOnTheLeaderboard()
+	{
+		var shared = new MemberData(Fixtures.me(null), Collections.emptyList(), null, null,
+			new ClanData(Collections.singletonList(Fixtures.member("Main One", null)), Collections.emptyList(), null, null));
+
+		assertNull(MemberOverview.of(shared, NOW, ZoneOffset.UTC).getLeaderboard());
+	}
+
+	@Test
+	public void aRunningEventSaysWhenItEndsAndWhereToFollowIt()
+	{
+		var events = withNews(Arrays.asList(
+			Fixtures.event("Boss of the Week: Vorkath", "vorkath", "2026-12-14T00:00:00.000Z", "https://wiseoldman.net/competitions/501"),
+			Fixtures.event("December Bingo", null, null, null)), null).getEvents();
+
+		assertEquals(new MemberOverview.Post("Boss of the Week: Vorkath", HiscoreSkill.VORKATH.getSpriteId(), Collections.singletonList("Ends 14 Dec 00:00"),
+			"https://wiseoldman.net/competitions/501"), events.get(0));
+		assertEquals(new MemberOverview.Post("December Bingo", null, Collections.emptyList(), null), events.get(1));
+	}
+
+	@Test
+	public void aWeeklyEventShowsTheIconOfItsBossRaidOrSkill()
+	{
+		var events = withNews(Arrays.asList(
+			Fixtures.event("Raid of the Week: Chambers of Xeric", "chambers_of_xeric", null, null),
+			Fixtures.event("Skill of the Week: Mining", "mining", null, null),
+			Fixtures.event("Skill of the Week: Runecrafting", "runecrafting", null, null),
+			Fixtures.event("Boss of the Week: Someone New", "not_in_runelite_yet", null, null)), null).getEvents();
+
+		assertEquals(Integer.valueOf(HiscoreSkill.CHAMBERS_OF_XERIC.getSpriteId()), events.get(0).getSprite());
+		assertEquals(Integer.valueOf(HiscoreSkill.MINING.getSpriteId()), events.get(1).getSprite());
+		assertEquals(Integer.valueOf(HiscoreSkill.RUNECRAFT.getSpriteId()), events.get(2).getSprite());
+		assertNull(events.get(3).getSprite());
+	}
+
+	@Test
+	public void anAnnouncementSaysWhoPostedItAndWhenAndALongOneIsCutShort()
+	{
+		var posts = withNews(null, Arrays.asList(
+			Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Raid night\non Friday"),
+			Fixtures.announcement("A Mod", "2026-12-05T20:00:00.000Z", String.join("", Collections.nCopies(400, "x"))))).getAnnouncements();
+
+		assertEquals("A Mod, 09:30", posts.get(0).getTitle());
+		assertEquals(Collections.singletonList("Raid night\non Friday"), posts.get(0).getDetails());
+		assertEquals("https://discord.com/channels/9/30/100", posts.get(0).getUrl());
+		assertEquals("A Mod, 5 Dec 20:00", posts.get(1).getTitle());
+		assertEquals(123, posts.get(1).getDetails().get(0).length());
+	}
+
+	@Test
+	public void eventsTheApiCouldNotListAreNotCalledNone()
+	{
+		var overview = withNews(null, null);
+
+		assertNull(overview.getEvents());
+		assertTrue(overview.getAnnouncements().isEmpty());
+		assertTrue(withNews(Collections.emptyList(), null).getEvents().isEmpty());
+	}
+
 	@Test
 	public void aSlayerStandingThatCouldNotBeLoadedIsNotCalledNoEvent()
 	{
-		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null));
+		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null);
 
 		assertEquals(Collections.singletonList("No slayer event is running."), overview(null).getSlayerNotes());
 		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("could not be loaded"));
@@ -133,13 +241,11 @@ public class MemberOverviewTest
 	@Test
 	public void theSlayerTaskSaysWhenANewOneIsFree()
 	{
-		var task = Fixtures.task("Cerberus");
-		task.setNote("This one can only be fought with a Hellhound slayer task.");
-		task.setFreeNewTaskAt("2026-12-07T16:00:00.000Z");
+		var task = with(Fixtures.task("Cerberus"),
+			"note", "This one can only be fought with a Hellhound slayer task.", "freeNewTaskAt", "2026-12-07T16:00:00.000Z");
 
 		var waiting = overview(Fixtures.slayer(task));
-		task.setFreeNewTaskAt("2026-12-07T11:00:00.000Z");
-		var free = overview(Fixtures.slayer(task));
+		var free = overview(Fixtures.slayer(with(task, "freeNewTaskAt", "2026-12-07T11:00:00.000Z")));
 
 		assertEquals("Cerberus", waiting.getSlayerTask().getTitle());
 		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task from 16:00"),
@@ -151,14 +257,7 @@ public class MemberOverviewTest
 	@Test
 	public void withoutATaskTheOverviewOffersOneAndSaysWhenACompetitionEnds()
 	{
-		var slayer = Fixtures.slayer(null);
-		slayer.setTasksCompleted(1);
-		slayer.setSkips(1);
-		slayer.getEvent().setName("Winter Slayer");
-		slayer.getEvent().setCompetition(true);
-		slayer.getEvent().setEndsAt("2026-12-14T12:00:00.000Z");
-
-		var overview = overview(slayer);
+		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1));
 
 		assertNull(overview.getSlayerTask());
 		assertEquals(Arrays.asList("No task in hand.", "1 task completed, 1 skip", "Winter Slayer ends 14 Dec 12:00"), overview.getSlayerNotes());
@@ -166,14 +265,15 @@ public class MemberOverviewTest
 		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null), overview.getTaskAction());
 	}
 
-	/** A task on Zulrah whose free replacement is due at 16:00, four hours from now. */
-	private static ApiSlayer onZulrah(int skips)
+	/**
+	 * A task on Zulrah whose free replacement is due at 16:00, four hours from now.
+	 *
+	 * @param otherwise fields of the task that differ, as {@link Fixtures#with} takes them
+	 */
+	private static ApiSlayer onZulrah(int skips, Object... otherwise)
 	{
-		var task = Fixtures.task("Zulrah");
-		task.setFreeNewTaskAt("2026-12-07T16:00:00.000Z");
-		var slayer = Fixtures.slayer(task);
-		slayer.setSkips(skips);
-		return slayer;
+		var task = with(with(Fixtures.task("Zulrah"), "freeNewTaskAt", "2026-12-07T16:00:00.000Z"), otherwise);
+		return with(Fixtures.slayer(task), "skips", skips);
 	}
 
 	@Test
@@ -193,8 +293,7 @@ public class MemberOverviewTest
 	@Test
 	public void withoutASkipThereIsNothingToAskForUnlessSkippingTheTaskIsFree()
 	{
-		var gated = onZulrah(0);
-		gated.getTask().setSkipIsFree(true);
+		var gated = onZulrah(0, "skipIsFree", true);
 
 		assertNull(overview(onZulrah(0)).getTaskAction());
 		assertEquals(new MemberOverview.TaskAction(true, "Skip task (free)", "Skip Zulrah for a different task? Skipping this one costs no skip.",
@@ -205,11 +304,7 @@ public class MemberOverviewTest
 	@Test
 	public void onceANewTaskIsFreeItIsAskedForWithoutASkipWhateverElseCouldBe()
 	{
-		var slayer = onZulrah(2);
-		slayer.getTask().setSkipIsFree(true);
-		slayer.getTask().setFreeNewTaskAt("2026-12-07T12:00:00.000Z");
-
-		var action = overview(slayer).getTaskAction();
+		var action = overview(onZulrah(2, "skipIsFree", true, "freeNewTaskAt", "2026-12-07T12:00:00.000Z")).getTaskAction();
 
 		assertFalse(action.isSkip());
 		assertEquals("Get a new task", action.getLabel());
