@@ -3,33 +3,49 @@ package com.sanguine;
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
 import static com.sanguine.Fixtures.NOW;
+import com.sanguine.api.ApiEvent;
+import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.ClanApiClient;
+import com.sanguine.api.ClanData;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.RosterMember;
+import com.sanguine.api.RosterUpload;
 import com.sanguine.api.SyncFailure;
 import com.sanguine.api.TaskRoll;
+import java.awt.Container;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
-import net.runelite.api.MenuEntry;
 import net.runelite.api.Player;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.clan.ClanChannel;
+import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
 import net.runelite.api.events.ClanChannelChanged;
+import net.runelite.api.events.ClanMemberJoined;
+import net.runelite.api.events.ClanMemberLeft;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
@@ -41,6 +57,9 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.ui.components.materialtabs.MaterialTab;
+import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 import net.runelite.client.ui.overlay.infobox.InfoBox;
 import net.runelite.client.ui.overlay.infobox.InfoBoxManager;
 import okhttp3.HttpUrl;
@@ -71,8 +90,15 @@ import static org.mockito.Mockito.when;
  */
 public class PluginBehaviourTest
 {
-	/** One member, Main One with the alt Alt_One; no bounty open and no slayer event running. */
-	private static final MemberData DATA = Fixtures.download(null);
+	private static final ClanData RECORDS = new ClanData(
+		Collections.singletonList(Fixtures.member("Main One", "Sage", "Alt One")),
+		Arrays.asList(
+			Fixtures.known("Main One", ApiKnownName.KIND_MEMBER),
+			Fixtures.known("Alt One", ApiKnownName.KIND_ALT, "Main One", null),
+			Fixtures.known("Bad Egg", ApiKnownName.KIND_BLACKLISTED, null, "scammed")),
+		Collections.singletonList(Fixtures.queue("Applications", 1, "https://discord.com/channels/1/2")),
+		null);
+	private static final MemberData DATA = Fixtures.staffDownload(RECORDS);
 
 	private final Client client = mock(Client.class);
 	private final ClientThread clientThread = mock(ClientThread.class);
@@ -92,6 +118,9 @@ public class PluginBehaviourTest
 	private Consumer<SyncFailure> onDownloadFailed;
 	private int taskRequests;
 	private Consumer<TaskRoll> onTaskAnswered;
+	private final List<RosterUpload> uploads = new ArrayList<>();
+	private Runnable onUploaded;
+	private Consumer<SyncFailure> onUploadFailed;
 
 	private final Player account = mock(Player.class);
 
@@ -127,6 +156,13 @@ public class PluginBehaviourTest
 			onTaskAnswered = call.getArgument(5);
 			return null;
 		}).when(apiClient).rollSlayerTask(any(), any(), any(), anyBoolean(), any(), any());
+		doAnswer(call ->
+		{
+			uploads.add(call.getArgument(2));
+			onUploaded = call.getArgument(3);
+			onUploadFailed = call.getArgument(4);
+			return null;
+		}).when(apiClient).uploadRoster(any(), any(), any(), any(), any());
 
 		when(clock.instant()).thenAnswer(call -> now);
 		when(clock.getZone()).thenReturn(ZoneOffset.UTC);
@@ -134,6 +170,9 @@ public class PluginBehaviourTest
 		when(config.apiUrl()).thenReturn("https://clan.example");
 		when(config.apiToken()).thenReturn("secret-token");
 		when(config.refreshMinutes()).thenReturn(30);
+		when(config.inactiveDays()).thenReturn(60);
+		when(config.guestNotice()).thenReturn(SanguineClanConfig.GuestNotice.UNKNOWN_ONLY);
+		when(config.collapsedSections()).thenReturn("");
 
 		when(client.getGameState()).thenReturn(GameState.LOGIN_SCREEN);
 
@@ -191,6 +230,44 @@ public class PluginBehaviourTest
 		plugin.onConfigChanged(event);
 	}
 
+	/** Puts the account in a clan whose only member is Main One, ranked Natural. */
+	private ClanSettings inClan(String clanName)
+	{
+		var member = mock(ClanMember.class);
+		when(member.getName()).thenReturn("Main One");
+		when(member.getRank()).thenReturn(new ClanRank(10));
+		when(member.getJoinDate()).thenReturn(LocalDate.parse("2021-06-19"));
+		var settings = mock(ClanSettings.class);
+		when(settings.getName()).thenReturn(clanName);
+		when(settings.getMembers()).thenReturn(Collections.singletonList(member));
+		when(settings.titleForRank(any())).thenReturn(new ClanTitle(10, "Natural"));
+		when(client.getClanSettings()).thenReturn(settings);
+		return settings;
+	}
+
+	private void uploadingRosterOf(String clanName)
+	{
+		when(config.uploadRoster()).thenReturn(true);
+		inClan(clanName);
+	}
+
+	private static ClanChannelMember inChat(String name, ClanRank rank)
+	{
+		var member = mock(ClanChannelMember.class);
+		when(member.getName()).thenReturn(name);
+		when(member.getRank()).thenReturn(rank);
+		when(member.getWorld()).thenReturn(330);
+		return member;
+	}
+
+	private ClanChannel clanChat(ClanChannelMember... members)
+	{
+		var channel = mock(ClanChannel.class);
+		when(channel.getMembers()).thenReturn(Arrays.asList(members));
+		when(client.getClanChannel()).thenReturn(channel);
+		return channel;
+	}
+
 	private String onlyChatMessage()
 	{
 		var message = ArgumentCaptor.forClass(QueuedMessage.class);
@@ -227,7 +304,8 @@ public class PluginBehaviourTest
 		assertEquals(1, downloads);
 		verify(apiClient).fetch(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")), any(), any());
 		var model = plugin.buildModel();
-		assertTrue(model.getDataLine(), model.getDataLine().startsWith("Updated "));
+		assertTrue(model.getDataLine(), model.getDataLine().startsWith("1 members, updated "));
+		assertEquals(RECORDS.getApprovals(), model.getApprovals());
 		assertNull(model.getNotice());
 	}
 
@@ -316,12 +394,13 @@ public class PluginBehaviourTest
 	public void aRejectedTokenAlsoDropsWhatWasDownloadedWithIt()
 	{
 		logInWithData();
-		assertNotNull(plugin.buildModel().getOverview());
+		assertTrue(plugin.buildModel().isStaff());
 
 		after(Duration.ofMinutes(30));
 		onDownloadFailed.accept(SyncFailure.UNAUTHORIZED);
 
 		var model = plugin.buildModel();
+		assertFalse(model.isStaff());
 		assertNull(model.getDataLine());
 		assertNull(model.getOverview());
 		assertTrue(model.getNotice().contains("rejected the token"));
@@ -355,9 +434,9 @@ public class PluginBehaviourTest
 		logInWithData();
 
 		after(Duration.ofMinutes(30));
-		onDownloadFailed.accept(SyncFailure.SERVER_ERROR);
+		onDownloadFailed.accept(SyncFailure.FORBIDDEN);
 
-		assertNotNull(plugin.buildModel().getOverview());
+		assertTrue(plugin.buildModel().isStaff());
 		assertTrue(plugin.buildModel().getNotice().contains("returned an error"));
 		// and it is asked for again, as a rejected token is not
 		after(Duration.ofMinutes(1));
@@ -377,6 +456,7 @@ public class PluginBehaviourTest
 		// well inside the refresh interval, which is for the account the data belongs to
 		assertEquals(2, downloads);
 		verify(apiClient).fetch(any(), eq(new Credentials("secret-token", "Other Guy")), any(), any());
+		assertFalse(plugin.buildModel().isStaff());
 		assertNull(plugin.buildModel().getDataLine());
 	}
 
@@ -390,7 +470,7 @@ public class PluginBehaviourTest
 		logIn();
 
 		assertEquals(1, downloads);
-		assertNotNull(plugin.buildModel().getDataLine());
+		assertTrue(plugin.buildModel().isStaff());
 	}
 
 	@Test
@@ -424,29 +504,62 @@ public class PluginBehaviourTest
 	}
 
 	@Test
-	public void aSlayerStandingThatCouldNotBeAskedForStaysAsItWasDownloadedBefore()
+	public void staffAreToldHowOldTheNewestRosterTheApiHoldsIs()
 	{
+		var check = Fixtures.with(Fixtures.rosterCheck(Collections.emptyList()),
+			"rosterReceivedAt", Fixtures.NOW.minus(Duration.ofHours(73)).toString());
 		logIn();
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(Fixtures.task("Vorkath"))));
+		onDownloaded.accept(Fixtures.staffDownload(new ClanData(RECORDS.getMembers(), RECORDS.getNames(), RECORDS.getApprovals(), check)));
 
-		after(Duration.ofMinutes(30));
-		onDownloaded.accept(new MemberData(DATA.getMe(), Collections.emptyList(), null, true, null, DATA.getMembers()));
-
-		assertEquals("Vorkath", plugin.buildModel().getOverview().getSlayerTask().getTitle());
+		assertEquals(Long.valueOf(3), plugin.buildModel().getRosterAgeDays());
 	}
 
 	@Test
-	public void aSlayerStandingThatHasNeverBeenLoadedIsSaidToBeMissingNotAbsent()
+	public void anExtraThatCouldNotBeAskedForStaysAsItWasDownloadedBefore()
 	{
+		inClan("Sanguine PvM");
+		var checked = new ClanData(RECORDS.getMembers(), RECORDS.getNames(), RECORDS.getApprovals(),
+			Fixtures.rosterCheck(Collections.emptyList(), "Gone Away"));
 		logIn();
-		onDownloaded.accept(new MemberData(DATA.getMe(), Collections.emptyList(), null, true, null, DATA.getMembers()));
+		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), Fixtures.slayer(Fixtures.task("Vorkath")), false, null, checked,
+			Arrays.asList(Fixtures.event("December Bingo", null, null, null)),
+			Arrays.asList(Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Raid night")),
+			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null))));
 
-		assertTrue(plugin.buildModel().getOverview().getSlayerNotes().get(0).contains("could not be loaded"));
+		after(Duration.ofMinutes(30));
+		var missed = new ClanData(
+			Arrays.asList(Fixtures.member("Main One", "Sage", "Alt One"), Fixtures.member("Gone Away", "Natural")),
+			RECORDS.getNames(), null, true, null, true);
+		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null));
+
+		var model = plugin.buildModel();
+		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
+		assertEquals("December Bingo", model.getOverview().getEvents().get(0).getTitle());
+		assertEquals(Collections.singletonList("Drop: Onyx"), model.getOverview().getRecentPoints().get(0).getDetails());
+		assertEquals(Collections.singletonList("Raid night"), model.getOverview().getAnnouncements().get(0).getDetails());
+		assertEquals(RECORDS.getApprovals(), model.getApprovals());
+		// what did arrive is the new download's: the member the earlier roster check is about
+		assertEquals(Collections.singletonList("Gone Away"), model.getRoster().getLeftClan());
+		assertFalse(model.getRoster().isUnchecked());
+	}
+
+	@Test
+	public void anExtraThatHasNeverBeenLoadedIsSaidToBeMissingNotAbsent()
+	{
+		inClan("Sanguine PvM");
+		logIn();
+		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null,
+			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null));
+
+		var model = plugin.buildModel();
+		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("could not be loaded"));
+		assertTrue(model.getRoster().isUnchecked());
 
 		// and once the API says there is none, that is what is shown
 		after(Duration.ofMinutes(30));
 		onDownloaded.accept(DATA);
 		assertEquals(Collections.singletonList("No slayer event is running."), plugin.buildModel().getOverview().getSlayerNotes());
+		assertFalse(plugin.buildModel().getRoster().isUnchecked());
 	}
 
 	@Test
@@ -520,10 +633,285 @@ public class PluginBehaviourTest
 	{
 		logInWithData();
 
-		changeSetting("bountyNotice");
+		changeSetting("inactiveDays");
 
 		assertEquals(1, downloads);
-		assertNotNull(plugin.buildModel().getDataLine());
+		assertTrue(plugin.buildModel().getDataLine() != null);
+	}
+
+	@Test
+	public void theInGameRanksAreComparedOnceBothListsAreThere()
+	{
+		inClan("Sanguine PvM");
+		logIn();
+		assertNull(plugin.buildModel().getRoster());
+
+		onDownloaded.accept(DATA);
+
+		var roster = plugin.buildModel().getRoster();
+		assertEquals(Collections.singletonList(new RosterReport.RankMismatch("Main One", "Natural", "Sage", null)), roster.getRankMismatches());
+		assertTrue(plugin.buildModel().getInactive().isEmpty());
+	}
+
+	@Test
+	public void aRankWithoutATitleIsStillCompared()
+	{
+		when(inClan("Sanguine PvM").titleForRank(any())).thenReturn(null);
+
+		logInWithData();
+
+		assertEquals("No title -> Sage", plugin.buildModel().getRoster().getRankMismatches().get(0).change());
+	}
+
+	@Test
+	public void aMemberWithoutAResolvedNameIsLeftOut()
+	{
+		var settings = inClan("Sanguine PvM");
+		var unresolved = mock(ClanMember.class);
+		when(unresolved.getName()).thenReturn("[#ABC123]");
+		var named = settings.getMembers().get(0);
+		when(settings.getMembers()).thenReturn(Arrays.asList(named, unresolved));
+
+		logInWithData();
+
+		assertTrue(plugin.buildModel().getRoster().getUnknownInClan().isEmpty());
+	}
+
+	@Test
+	public void anotherClanIsNotCompared()
+	{
+		inClan("Some Other Clan");
+
+		logInWithData();
+
+		var model = plugin.buildModel();
+		assertNull(model.getRoster());
+		assertTrue(model.getRosterNote(), model.getRosterNote().contains("Some Other Clan"));
+	}
+
+	@Test
+	public void theRosterIsNotUploadedUnlessTurnedOnAndOnlyFromTheClanItself()
+	{
+		inClan("Sanguine PvM");
+		logInWithData();
+		assertTrue(uploads.isEmpty());
+
+		when(config.uploadRoster()).thenReturn(true);
+		inClan("Some Other Clan");
+		after(Duration.ofMinutes(1));
+		assertTrue(uploads.isEmpty());
+	}
+
+	@Test
+	public void theRosterIsUploadedOnceAndNotAgainWhileItIsUnchanged()
+	{
+		uploadingRosterOf("Sanguine PvM");
+
+		logInWithData();
+		onUploaded.run();
+		logIn();
+		after(Duration.ofHours(1));
+
+		assertEquals(Collections.singletonList(new RosterUpload("Sanguine PvM",
+			Collections.singletonList(new RosterMember("Main One", "Natural", "2021-06-19")))), uploads);
+		assertTrue(plugin.buildModel().getUploadLine().startsWith("Roster uploaded "));
+	}
+
+	@Test
+	public void aChangedRosterIsUploadedOnceTenMinutesHavePassed()
+	{
+		uploadingRosterOf("Sanguine PvM");
+		logInWithData();
+		onUploaded.run();
+
+		// a rank is changed in game
+		when(client.getClanSettings().titleForRank(any())).thenReturn(new ClanTitle(20, "Sage"));
+		after(Duration.ofMinutes(9));
+		assertEquals(1, uploads.size());
+
+		after(Duration.ofMinutes(1));
+		assertEquals(2, uploads.size());
+		assertEquals("Sage", uploads.get(1).getMembers().get(0).getRank());
+	}
+
+	@Test
+	public void aFailedUploadIsTriedAgainAfterTenMinutes()
+	{
+		uploadingRosterOf("Sanguine PvM");
+		logInWithData();
+		onUploadFailed.accept(SyncFailure.SERVER_ERROR);
+		assertTrue(plugin.buildModel().getUploadLine().contains("failed"));
+
+		after(Duration.ofMinutes(9));
+		assertEquals(1, uploads.size());
+
+		after(Duration.ofMinutes(1));
+		assertEquals(2, uploads.size());
+	}
+
+	@Test
+	public void aRefusedUploadDownloadsAgainRatherThanStoppingTheDownloads()
+	{
+		uploadingRosterOf("Sanguine PvM");
+		logInWithData();
+
+		// the mod role went after the download that said the token was staff's
+		onUploadFailed.accept(SyncFailure.FORBIDDEN);
+		assertNull(plugin.buildModel().getNotice());
+
+		after(Duration.ofMinutes(1));
+		assertEquals(2, downloads);
+		onDownloaded.accept(Fixtures.memberDownload(null));
+
+		assertFalse(plugin.buildModel().isStaff());
+		assertNull(plugin.buildModel().getNotice());
+		after(Duration.ofHours(1));
+		assertEquals(1, uploads.size());
+	}
+
+	@Test
+	public void theRosterIsUploadedAgainAfterLoggingBackIn()
+	{
+		uploadingRosterOf("Sanguine PvM");
+		logInWithData();
+		onUploaded.run();
+
+		setGameState(GameState.LOGIN_SCREEN);
+		now = now.plus(Duration.ofMinutes(10));
+		logIn();
+
+		assertEquals(2, uploads.size());
+	}
+
+	@Test
+	public void turningThePluginOffAndOnKeepsWhatWasUploaded()
+	{
+		uploadingRosterOf("Sanguine PvM");
+		logInWithData();
+		onUploaded.run();
+
+		plugin.shutDown();
+		plugin.startUp();
+		after(Duration.ofHours(1));
+		onDownloaded.accept(DATA);
+
+		assertEquals(1, uploads.size());
+		assertTrue(plugin.buildModel().getUploadLine().startsWith("Roster uploaded "));
+	}
+
+	@Test
+	public void anUnknownGuestIsAnnouncedOnceHoweverOftenTheyHop()
+	{
+		logInWithData();
+		var stranger = inChat("Who Dis", ClanRank.GUEST);
+		var channel = clanChat(stranger);
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(channel, stranger));
+		plugin.onClanMemberLeft(new ClanMemberLeft(channel, stranger));
+		plugin.onClanMemberJoined(new ClanMemberJoined(channel, stranger));
+
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Who Dis") && message.contains("Unknown"));
+	}
+
+	@Test
+	public void aBlacklistedGuestIsAnnouncedWithTheReason()
+	{
+		logInWithData();
+		var blacklisted = inChat("Bad_Egg", ClanRank.GUEST);
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(clanChat(blacklisted), blacklisted));
+
+		assertTrue(onlyChatMessage().contains("Blacklisted: scammed"));
+	}
+
+	@Test
+	public void anApplicantGuestIsAnnouncedAndListedAsInTheChat()
+	{
+		logIn();
+		onDownloaded.accept(Fixtures.staffDownload(new ClanData(RECORDS.getMembers(),
+			Collections.singletonList(Fixtures.known("New Person", ApiKnownName.KIND_APPLICANT)), RECORDS.getApprovals(), null)));
+		var applicant = inChat("New Person", ClanRank.GUEST);
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(clanChat(applicant), applicant));
+
+		assertTrue(onlyChatMessage().contains("Applicant"));
+		assertEquals(Collections.singletonList(new Applicant("New Person", null, false, true)), plugin.buildModel().getApplicants());
+	}
+
+	@Test
+	public void knownGuestsClanMembersAndOtherChatsAreNotAnnounced()
+	{
+		logInWithData();
+		var alt = inChat("Alt One", ClanRank.GUEST);
+		var clanMember = inChat("Main One", new ClanRank(10));
+		var stranger = inChat("Who Dis", ClanRank.GUEST);
+		var channel = clanChat(alt, clanMember);
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(channel, alt));
+		plugin.onClanMemberJoined(new ClanMemberJoined(channel, clanMember));
+		plugin.onClanMemberJoined(new ClanMemberJoined(mock(ClanChannel.class), stranger));
+
+		verify(chatMessageManager, never()).queue(any());
+	}
+
+	@Test
+	public void guestsOfAnotherClanAreNeitherAnnouncedNorListed()
+	{
+		inClan("Some Other Clan");
+		logInWithData();
+		var stranger = inChat("Who Dis", ClanRank.GUEST);
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(clanChat(stranger), stranger));
+
+		verify(chatMessageManager, never()).queue(any());
+		assertNull(plugin.buildModel().getGuests());
+	}
+
+	@Test
+	public void someoneJoiningOrLeavingTheChatDoesNotCompareTheRosterAgain()
+	{
+		inClan("Sanguine PvM");
+		logInWithData();
+		var stranger = inChat("Who Dis", ClanRank.GUEST);
+		var channel = clanChat(stranger);
+		var compared = plugin.buildModel().getRoster();
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(channel, stranger));
+		plugin.onClanMemberLeft(new ClanMemberLeft(channel, stranger));
+
+		assertTrue(compared == plugin.buildModel().getRoster());
+		assertEquals(1, plugin.buildModel().getGuests().size());
+
+		// the once-a-minute recheck is what compares it again
+		after(Duration.ofMinutes(1));
+		assertTrue(compared != plugin.buildModel().getRoster());
+	}
+
+	@Test
+	public void everyGuestIsAnnouncedWhenAskedFor()
+	{
+		when(config.guestNotice()).thenReturn(SanguineClanConfig.GuestNotice.ALL);
+		logInWithData();
+		var alt = inChat("Alt One", ClanRank.GUEST);
+
+		plugin.onClanMemberJoined(new ClanMemberJoined(clanChat(alt), alt));
+
+		assertTrue(onlyChatMessage().contains("Member's alt (Main One)"));
+	}
+
+	@Test
+	public void thePanelListsGuestsWithTheOnesWorthALookFirst()
+	{
+		logInWithData();
+		clanChat(inChat("Alt One", ClanRank.GUEST), inChat("Main One", new ClanRank(10)),
+			inChat("Who Dis", ClanRank.GUEST), inChat("Bad Egg", ClanRank.GUEST));
+
+		var guests = plugin.buildModel().getGuests();
+
+		assertEquals(Arrays.asList("Bad Egg", "Who Dis", "Alt One"),
+			Arrays.asList(guests.get(0).getName(), guests.get(1).getName(), guests.get(2).getName()));
+		assertEquals(3, guests.size());
 	}
 
 	@Test
@@ -542,8 +930,8 @@ public class PluginBehaviourTest
 		SwingUtilities.invokeAndWait(() -> { });
 
 		var lookup = plugin.buildModel().getLookup();
+		assertEquals("Alt One", lookup.getName());
 		assertEquals("Alt of Main One", lookup.getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), lookup.getDetails());
 		verify(clientToolbar).openPanel(any());
 		assertEquals(1, downloads);
 	}
@@ -566,6 +954,23 @@ public class PluginBehaviourTest
 		ArgumentCaptor<Consumer<MenuEntry>> onClick = ArgumentCaptor.forClass(Consumer.class);
 		verify(added).onClick(onClick.capture());
 		onClick.getValue().accept(clicked);
+	}
+
+	private static List<MaterialTab> tabsOf(Container container)
+	{
+		var tabs = new ArrayList<MaterialTab>();
+		for (var child : container.getComponents())
+		{
+			if (child instanceof MaterialTab)
+			{
+				tabs.add((MaterialTab) child);
+			}
+			else if (child instanceof Container)
+			{
+				tabs.addAll(tabsOf((Container) child));
+			}
+		}
+		return tabs;
 	}
 
 	@Test
@@ -617,22 +1022,262 @@ public class PluginBehaviourTest
 	}
 
 	@Test
-	public void thePanelDrawsTheOverviewAndTheLookup() throws Exception
+	public void thePanelDrawsEverySectionUnderItsTab() throws Exception
 	{
+		when(config.uploadRoster()).thenReturn(true);
+		when(config.inactiveDays()).thenReturn(1);
+		var settings = inClan("Sanguine PvM");
+		var blacklisted = mock(ClanMember.class);
+		when(blacklisted.getName()).thenReturn("Bad Egg");
+		var renamed = mock(ClanMember.class);
+		when(renamed.getName()).thenReturn("New Name");
+		when(renamed.getJoinDate()).thenReturn(LocalDate.parse("2026-12-05"));
+		var main = settings.getMembers().get(0);
+		when(settings.getMembers()).thenReturn(Arrays.asList(main, blacklisted, renamed));
+		clanChat(inChat("Who Dis", ClanRank.GUEST), inChat("Alt One", ClanRank.GUEST));
+		var data = new ClanData(
+			Arrays.asList(
+				Fixtures.dated(Fixtures.member("Main One", "Sage", "Alt One"), "2020-01-01T00:00:00.000Z", null),
+				Fixtures.member("Not Joined", "Natural"),
+				Fixtures.member("Gone Away", "Natural")),
+			RECORDS.getNames(), RECORDS.getApprovals(),
+			Fixtures.rosterCheck(Collections.singletonList(Fixtures.renamed("Alt One", "New Name", true)), "Gone Away"));
 		logIn();
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(Fixtures.task("Vorkath")),
-			Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+		onDownloaded.accept(Fixtures.download(DATA.getMe(),
+			Collections.singletonList(Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)),
+			Fixtures.slayer(Fixtures.task("Vorkath")), data));
+		onUploadFailed.accept(SyncFailure.NETWORK);
 		var entry = menuEntry(MenuAction.CC_OP, InterfaceID.ClansSidepanel.PLAYERLIST, "Add ignore");
 		click(offerLookup(entry), entry);
 
 		var model = plugin.buildModel();
+		assertEquals(1, model.getRoster().getRankMismatches().size());
+		assertEquals(1, model.getRoster().getBlacklistedInClan().size());
+		assertEquals(1, model.getRoster().getNameChanges().size());
+		assertEquals(1, model.getRoster().getLeftClan().size());
+		assertEquals(1, model.getRoster().getUnknownInClan().size());
+		assertEquals(1, model.getRoster().getMissingFromClan().size());
+		assertEquals(1, model.getInactive().size());
+		assertEquals("New Name", model.getRecentJoins().get(0).getName());
+		assertEquals(2, model.getGuests().size());
+		assertTrue(model.getLookup() != null && model.getUploadLine() != null);
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
-		assertEquals("Zulrah", model.getOverview().getBounties().get(0).getTitle());
-		assertNotNull(model.getLookup());
+		assertNotNull(model.getOverview().getTaskAction());
 
 		// an exception while drawing fails the test here; on the real event thread it would only be logged
-		assertNotNull(model.getOverview().getTaskAction());
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager);
+			panel.setModel(model);
+			// the member view comes first; the staff tabs are not in the panel until their view is chosen
+			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6"), titles(tabsOf(panel)));
+			assertTrue(tabsOf(panel).get(0).isSelected());
+			// every count at its widest still fits on one row
+			var views = views(tabsOf(panel));
+			tabsOf(panel).get(0).setText("Clan 99+");
+			tabsOf(panel).get(2).setText("Staff 99+");
+			assertTrue(String.valueOf(views.getPreferredSize().width), views.getPreferredSize().width <= PluginPanel.PANEL_WIDTH - 20);
+			panel.setModel(model);
+
+			panel.showLookup();
+			var tabs = tabsOf(panel);
+			// one application; a rank change and a blacklisted member; a rename, a leaver and a stranger
+			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
+			assertTrue(tabs.get(2).isSelected() && tabs.get(3).isSelected());
+
+			((MaterialTabGroup) tabs.get(4).getParent()).select(tabs.get(4));
+			panel.showLookup();
+			assertTrue(tabs.get(3).isSelected());
+		});
+	}
+
+	private static MaterialTabGroup views(List<MaterialTab> tabs)
+	{
+		return (MaterialTabGroup) tabs.get(0).getParent();
+	}
+
+	private static List<String> titles(List<MaterialTab> tabs)
+	{
+		return tabs.stream().map(MaterialTab::getText).collect(Collectors.toList());
+	}
+
+	@Test
+	public void aMemberGetsTheOverviewAndTheProfileLookupButNoStaffTools() throws Exception
+	{
+		uploadingRosterOf("Sanguine PvM");
+		clanChat(inChat("Who Dis", ClanRank.GUEST));
+		logIn();
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(null), Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+		after(Duration.ofMinutes(1));
+		var entry = menuEntry(MenuAction.CC_OP, InterfaceID.ClansSidepanel.PLAYERLIST, "Add ignore");
+		click(offerLookup(entry), entry);
+
+		var model = plugin.buildModel();
+		assertFalse(model.isStaff());
+		assertEquals("Alt of Main One", model.getLookup().getSummary());
+		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), model.getLookup().getDetails());
+		assertNull(model.getGuests());
+		assertNull(model.getRoster());
+		assertTrue(model.getDataLine(), model.getDataLine().startsWith("Updated "));
+		assertEquals("Zulrah", model.getOverview().getBounties().get(0).getTitle());
+		assertNull(model.getNotice());
+		assertTrue(uploads.isEmpty());
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager);
+			panel.setModel(model);
+			var tabs = tabsOf(panel);
+			assertEquals(Arrays.asList("Clan 1", "Points"), titles(tabs));
+
+			// the points have a tab of their own, which a redraw leaves chosen
+			views(tabs).select(tabs.get(1));
+			panel.setModel(model);
+			assertNull(labelWith(panel, "Zulrah"));
+			assertNotNull(labelWith(panel, "Leaderboard"));
+
+			// a lookup has no staff view to bring forward: it is on the member view
+			panel.showLookup();
+			assertTrue(tabs.get(0).isSelected());
+			assertNotNull(labelWith(panel, "Zulrah"));
+		});
+	}
+
+	private static List<JLabel> labelsOf(Container container)
+	{
+		var labels = new ArrayList<JLabel>();
+		for (var child : container.getComponents())
+		{
+			if (child instanceof JLabel)
+			{
+				labels.add((JLabel) child);
+			}
+			else if (child instanceof Container)
+			{
+				labels.addAll(labelsOf((Container) child));
+			}
+		}
+		return labels;
+	}
+
+	private static JLabel labelWith(Container container, String text)
+	{
+		return labelsOf(container).stream().filter(label -> String.valueOf(label.getText()).contains(text)).findFirst().orElse(null);
+	}
+
+	@Test
+	public void aSectionOfTheMemberViewIsHiddenUnderItsHeaderAndShownAgainAndTheChoiceIsKept() throws Exception
+	{
+		logIn();
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(null), Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+		var open = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("Bounties");
+		var collapsed = plugin.buildModel();
+		assertEquals(Collections.singleton("Bounties"), collapsed.getCollapsed());
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, plugin::toggleSection, spriteManager);
+			panel.setModel(open);
+			assertNotNull(labelWith(panel, "Zulrah"));
+			panel.setModel(collapsed);
+			assertNull(labelWith(panel, "Zulrah"));
+
+			for (var title : Arrays.asList("Slayer task", "Bounties (1)"))
+			{
+				var header = labelWith(panel, title).getParent();
+				header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+			}
+		});
+
+		verify(config).collapsedSections("Bounties\nSlayer task");
+		verify(config).collapsedSections("");
+	}
+
+	private static MemberData withEvents(ApiEvent... events)
+	{
+		var data = Fixtures.memberDownload(null);
+		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null);
+	}
+
+	@Test
+	public void anEventOrVoteThatBeganInTheLastDayIsAnnouncedOnceAndAnOlderOneNotAtAll()
+	{
+		when(config.eventNotice()).thenReturn(true);
+		var events = new ApiEvent[]{
+			Fixtures.began(Fixtures.event("Raid of the Week vote", null, "2026-12-08T09:00:00.000Z", null), "2026-12-07T09:00:00.000Z"),
+			Fixtures.began(Fixtures.event("December Bingo", null, null, null), "2026-12-01T00:00:00.000Z")};
+		logIn();
+		onDownloaded.accept(withEvents(events));
+
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Raid of the Week vote") && message.contains(", ends 8 Dec 09:00."));
+
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(withEvents(events));
+
+		verify(chatMessageManager, times(1)).queue(any());
+	}
+
+	@Test
+	public void eventsAreNotAnnouncedWhenTurnedOffNorAgainOnceTurnedOn()
+	{
+		var event = Fixtures.began(Fixtures.event("December Bingo", null, null, null), "2026-12-07T09:00:00.000Z");
+		logIn();
+		onDownloaded.accept(withEvents(event));
+		when(config.eventNotice()).thenReturn(true);
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(withEvents(event));
+
+		verify(chatMessageManager, never()).queue(any());
+	}
+
+	@Test
+	public void workWaitingOnStaffIsAnnouncedAtLoginAndAgainOnlyWhenAQueueGrows()
+	{
+		when(config.approvalNotice()).thenReturn(true);
+		logInWithData();
+
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("1 waiting on staff: ") && message.contains("Applications"));
+
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(DATA);
+		verify(chatMessageManager, times(1)).queue(any());
+
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(Fixtures.staffDownload(new ClanData(RECORDS.getMembers(), RECORDS.getNames(),
+			Collections.singletonList(Fixtures.queue("Applications", 3, null)), null)));
+		verify(chatMessageManager, times(2)).queue(any());
+	}
+
+	@Test
+	public void eachBountyIsAnnouncedOnceIncludingOnesOpenAtLogin()
+	{
+		when(config.bountyNotice()).thenReturn(true);
+		logIn();
+		onDownloaded.accept(Fixtures.memberDownload(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Zulrah") && message.contains(". 10 clan points. Open until claimed."));
+
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(Fixtures.memberDownload(null,
+			Fixtures.bounty("b2", Fixtures.task("Vorkath"), null), Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+
+		verify(chatMessageManager, times(2)).queue(any());
+	}
+
+	@Test
+	public void bountiesAreNotAnnouncedWhenTurnedOffNorAgainOnceTurnedOn()
+	{
+		logIn();
+		onDownloaded.accept(Fixtures.memberDownload(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+		when(config.bountyNotice()).thenReturn(true);
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(Fixtures.memberDownload(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+
+		verify(chatMessageManager, never()).queue(any());
 	}
 
 	/** Presses the button the panel is showing; when it shows none, one for a task as it would with nothing in hand. */
@@ -647,7 +1292,7 @@ public class PluginBehaviourTest
 	private void logInToSlayer(String bossInHand)
 	{
 		logIn();
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(bossInHand == null ? null : Fixtures.task(bossInHand))));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(bossInHand == null ? null : Fixtures.task(bossInHand))));
 	}
 
 	@Test
@@ -684,9 +1329,8 @@ public class PluginBehaviourTest
 
 		// by the time they answer, the panel has a task handed out later
 		after(Duration.ofMinutes(30));
-		var later = Fixtures.task("Vorkath");
-		later.setAssignedAt("2026-12-07T12:20:00.000Z");
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(later)));
+		var later = Fixtures.with(Fixtures.task("Vorkath"), "assignedAt", "2026-12-07T12:20:00.000Z");
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(later)));
 		plugin.taskPressed(askedAbout);
 
 		// so the API, which holds Vorkath, gives up nothing
@@ -711,7 +1355,7 @@ public class PluginBehaviourTest
 		// that download is not waited an interval for, only the minute between any two
 		after(Duration.ofMinutes(1));
 		assertEquals(2, downloads);
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(Fixtures.task("Zulrah"))));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(Fixtures.task("Zulrah"))));
 
 		var downloaded = plugin.buildModel();
 		// the refusal is still there to explain the task that has appeared
@@ -719,7 +1363,7 @@ public class PluginBehaviourTest
 		assertEquals("Skip task", downloaded.getOverview().getTaskAction().getLabel());
 
 		after(Duration.ofMinutes(30));
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(Fixtures.task("Zulrah"))));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(Fixtures.task("Zulrah"))));
 		assertNull(plugin.buildModel().getTaskNotice());
 	}
 
@@ -826,7 +1470,7 @@ public class PluginBehaviourTest
 	public void aTokenThatBelongsToNoMemberIsOfferedNoTaskAndAsksForNone()
 	{
 		logIn();
-		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getMembers()));
+		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null));
 
 		assertNull(plugin.buildModel().getOverview().getTaskAction());
 		press(false);
@@ -835,39 +1479,10 @@ public class PluginBehaviourTest
 	}
 
 	@Test
-	public void eachBountyIsAnnouncedOnceIncludingOnesOpenAtLogin()
-	{
-		when(config.bountyNotice()).thenReturn(true);
-		logIn();
-		onDownloaded.accept(Fixtures.download(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
-
-		var message = onlyChatMessage();
-		assertTrue(message, message.contains("Zulrah") && message.contains(". 10 clan points. Open until claimed."));
-
-		after(Duration.ofMinutes(30));
-		onDownloaded.accept(Fixtures.download(null,
-			Fixtures.bounty("b2", Fixtures.task("Vorkath"), null), Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
-
-		verify(chatMessageManager, times(2)).queue(any());
-	}
-
-	@Test
-	public void bountiesAreNotAnnouncedWhenTurnedOffNorAgainOnceTurnedOn()
-	{
-		logIn();
-		onDownloaded.accept(Fixtures.download(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
-		when(config.bountyNotice()).thenReturn(true);
-		after(Duration.ofMinutes(30));
-		onDownloaded.accept(Fixtures.download(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
-
-		verify(chatMessageManager, never()).queue(any());
-	}
-
-	@Test
 	public void aBountyThatIsNoLongerListedIsSaidToBeClosedOnce()
 	{
 		logIn();
-		onDownloaded.accept(Fixtures.download(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
+		onDownloaded.accept(Fixtures.memberDownload(null, Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)));
 		when(config.bountyNotice()).thenReturn(true);
 
 		// a download that failed says nothing about the bounty
@@ -887,7 +1502,9 @@ public class PluginBehaviourTest
 	@Test
 	public void theStandingIsHeadedByTheAccountAndTheIconOfItsRankInTheClan() throws Exception
 	{
-		logInWithData();
+		var own = Fixtures.memberDownload(null);
+		logIn();
+		onDownloaded.accept(own);
 		assertEquals("Main One", plugin.buildModel().getAccountName());
 		assertNull(plugin.buildModel().getRankIcon());
 
@@ -917,7 +1534,7 @@ public class PluginBehaviourTest
 		onDownloaded = null;
 		now = now.plus(Duration.ofMinutes(30));
 		plugin.onGameTick(new GameTick());
-		onDownloaded.accept(new MemberData(DATA.getMe(), DATA.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), DATA.getMembers()));
+		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals(50, model.getOverview().getProgress().getPercent());
@@ -928,7 +1545,7 @@ public class PluginBehaviourTest
 		// a lookup shows the rank of the account looked up, here the alt
 		assertEquals(altIcon, model.getLookupRankIcon());
 		assertEquals("Rank: Sage", model.getLookup().getDetails().get(0));
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager).setModel(model));
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertEquals("Main One", plugin.buildModel().getAccountName());
@@ -946,10 +1563,7 @@ public class PluginBehaviourTest
 
 	private static ApiTask taskFreeAt(String freeNewTaskAt)
 	{
-		var task = Fixtures.task("Vorkath");
-		task.setMetric("vorkath");
-		task.setFreeNewTaskAt(freeNewTaskAt);
-		return task;
+		return Fixtures.with(Fixtures.task("Vorkath"), "metric", "vorkath", "freeNewTaskAt", freeNewTaskAt);
 	}
 
 	@Test
@@ -957,7 +1571,7 @@ public class PluginBehaviourTest
 	{
 		when(config.freeTaskNotice()).thenReturn(true);
 		logIn();
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(taskFreeAt("2026-12-07T12:10:00.000Z"))));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(taskFreeAt("2026-12-07T12:10:00.000Z"))));
 
 		after(Duration.ofMinutes(9));
 		verify(chatMessageManager, never()).queue(any());
@@ -974,7 +1588,7 @@ public class PluginBehaviourTest
 	{
 		when(config.freeTaskNotice()).thenReturn(true);
 		logIn();
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(taskFreeAt("2026-12-07T11:00:00.000Z"))));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(taskFreeAt("2026-12-07T11:00:00.000Z"))));
 
 		after(Duration.ofMinutes(5));
 
@@ -986,7 +1600,7 @@ public class PluginBehaviourTest
 	{
 		when(config.taskInfoBox()).thenReturn(true);
 		logIn();
-		onDownloaded.accept(Fixtures.download(Fixtures.slayer(taskFreeAt("2026-12-07T16:00:00.000Z"))));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(taskFreeAt("2026-12-07T16:00:00.000Z"))));
 		after(Duration.ofMinutes(1));
 
 		var shown = ArgumentCaptor.forClass(InfoBox.class);
@@ -1010,7 +1624,7 @@ public class PluginBehaviourTest
 	{
 		when(config.bountyInfoBox()).thenReturn(true);
 		logIn();
-		onDownloaded.accept(Fixtures.download(null,
+		onDownloaded.accept(Fixtures.memberDownload(null,
 			Fixtures.bounty("b1", Fixtures.task("Zulrah"), null), Fixtures.bounty("b2", Fixtures.task("Vorkath"), "2026-12-07T18:30:00.000Z")));
 
 		var shown = ArgumentCaptor.forClass(InfoBox.class);
@@ -1021,7 +1635,7 @@ public class PluginBehaviourTest
 
 		// the same two a download later: the box stays as it is
 		after(Duration.ofMinutes(30));
-		onDownloaded.accept(Fixtures.download(null,
+		onDownloaded.accept(Fixtures.memberDownload(null,
 			Fixtures.bounty("b1", Fixtures.task("Zulrah"), null), Fixtures.bounty("b2", Fixtures.task("Vorkath"), "2026-12-07T18:30:00.000Z")));
 		verify(infoBoxManager, never()).removeInfoBox(any());
 

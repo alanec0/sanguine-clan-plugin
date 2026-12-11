@@ -11,6 +11,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +31,7 @@ public class ClanApiClient
 	private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
 	private final OkHttpClient httpClient;
-	// for the POST: no retry on a failed connection and no redirects, so it is sent at most once
+	// no retries or redirects, so the slayer POST is sent at most once
 	private final OkHttpClient onceOnlyClient;
 	private final Gson gson;
 
@@ -41,6 +42,15 @@ public class ClanApiClient
 		HttpUrl baseUrl;
 		Credentials credentials;
 		AtomicBoolean stopped = new AtomicBoolean();
+	}
+
+	/** The body of POST /members/{id}/slayer/tasks. */
+	@Value
+	private static class TaskRequest
+	{
+		boolean skip;
+		/** Left out of the body when null. */
+		String replacing;
 	}
 
 	@Inject
@@ -58,8 +68,8 @@ public class ClanApiClient
 	}
 
 	/**
-	 * Downloads the token's owner, the open bounties, their slayer standing, their rank and the
-	 * members, one request after the other.
+	 * Downloads everything a sync shows, one request after the other. The events, announcements
+	 * and point changes are optional: each is null when its request fails.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -70,12 +80,15 @@ public class ClanApiClient
 			get(download, "bounties", list("bounties", ApiBounty[].class, ClanApiClient::complete), false, onFailure, bounties ->
 				getSlayer(download, me, (slayer, slayerFailed) ->
 					getRank(download, me, rank ->
-						get(download, "members", list("members", ApiMember[].class, ClanApiClient::complete), false, onFailure, members ->
-							onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, members)))))));
+						fetchRecords(download, me.isStaff(), onFailure, records ->
+							getOptional(download, "events", list("events", ApiEvent[].class, ClanApiClient::complete), (events, eventsFailed) ->
+								getOptional(download, "announcements", list("announcements", ApiAnnouncement[].class, ClanApiClient::complete), (announcements, announcementsFailed) ->
+									getPointChanges(download, me, pointChanges ->
+										onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges))))))))));
 		return () -> download.getStopped().set(true);
 	}
 
-	/** A failed rank request does not fail the download; the rank is passed on as null. */
+	/** Optional: null for a token that belongs to no member, and when the request fails. */
 	private void getRank(Download download, ApiMe me, Consumer<ApiRank> then)
 	{
 		if (me.getDiscordId() == null)
@@ -87,11 +100,19 @@ public class ClanApiClient
 			failure -> then.accept(null), then);
 	}
 
-	/**
-	 * A failed slayer request does not fail the download.
-	 *
-	 * @param then receives the standing, null when there is none, and whether the request failed
-	 */
+	/** Optional: null for a token that belongs to no member, and when the request fails. */
+	private void getPointChanges(Download download, ApiMe me, Consumer<List<ApiPointChange>> then)
+	{
+		if (me.getDiscordId() == null)
+		{
+			then.accept(null);
+			return;
+		}
+		get(download, "members/" + me.getDiscordId() + "/points", list("changes", ApiPointChange[].class, ClanApiClient::complete), true,
+			failure -> then.accept(null), then);
+	}
+
+	/** Optional: null when there is no standing, and when the request fails. */
 	private void getSlayer(Download download, ApiMe me, BiConsumer<ApiSlayer, Boolean> then)
 	{
 		if (me.getDiscordId() == null)
@@ -99,8 +120,61 @@ public class ClanApiClient
 			then.accept(null, false);
 			return;
 		}
-		get(download, "members/" + me.getDiscordId() + "/slayer", object(ApiSlayer.class, ClanApiClient::complete), true,
-			failure -> then.accept(null, true), slayer -> then.accept(slayer, false));
+		getOptional(download, "members/" + me.getDiscordId() + "/slayer", object(ApiSlayer.class, ClanApiClient::complete), then);
+	}
+
+	/**
+	 * The members and, for staff, the known names, the approval queues and the roster check. The
+	 * last two are optional: one whose request fails is null and marked as failed.
+	 */
+	private void fetchRecords(Download download, boolean staff, Consumer<SyncFailure> onFailure, Consumer<ClanData> onSuccess)
+	{
+		get(download, "members", list("members", ApiMember[].class, ClanApiClient::complete), false, onFailure, members ->
+		{
+			if (!staff)
+			{
+				onSuccess.accept(new ClanData(members, List.of(), null, null));
+				return;
+			}
+			get(download, "known-names", list("names", ApiKnownName[].class, ClanApiClient::complete), false, onFailure, names ->
+				getOptional(download, "approvals", list("queues", ApiApprovalQueue[].class, ClanApiClient::complete), (queues, queuesFailed) ->
+					getOptional(download, "roster-check", object(ApiRosterCheck.class, ClanApiClient::complete), (check, checkFailed) ->
+						onSuccess.accept(new ClanData(members, names, queues, queuesFailed, check, checkFailed)))));
+		});
+	}
+
+	public void uploadRoster(HttpUrl baseUrl, Credentials credentials, RosterUpload roster, Runnable onSuccess, Consumer<SyncFailure> onFailure)
+	{
+		var request = request(baseUrl, credentials, "roster-snapshots")
+			.post(RequestBody.create(JSON, gson.toJson(roster)))
+			.build();
+		httpClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan roster upload failed", e);
+				onFailure.accept(SyncFailure.NETWORK);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				SyncFailure failure;
+				try (var r = response)
+				{
+					failure = failureOf(r);
+				}
+				if (failure == null)
+				{
+					onSuccess.run();
+				}
+				else
+				{
+					onFailure.accept(failure);
+				}
+			}
+		});
 	}
 
 	/**
@@ -113,14 +187,8 @@ public class ClanApiClient
 	public void rollSlayerTask(HttpUrl baseUrl, Credentials credentials, String discordId, boolean skip, String replacing,
 		Consumer<TaskRoll> onDone)
 	{
-		var wanted = new JsonObject();
-		wanted.addProperty("skip", skip);
-		if (replacing != null)
-		{
-			wanted.addProperty("replacing", replacing);
-		}
 		var request = request(baseUrl, credentials, "members/" + discordId + "/slayer/tasks")
-			.post(RequestBody.create(JSON, gson.toJson(wanted)))
+			.post(RequestBody.create(JSON, gson.toJson(new TaskRequest(skip, replacing))))
 			.build();
 		onceOnlyClient.newCall(request).enqueue(new Callback()
 		{
@@ -176,26 +244,13 @@ public class ClanApiClient
 		}
 	}
 
-	/** Maps the {@code reason} of a 409 to an outcome. */
+	/** The outcome named by the {@code reason} of a 409. */
 	private static TaskRoll.Outcome refusalOf(String reason)
 	{
-		if ("TASK_IN_HAND".equals(reason))
-		{
-			return TaskRoll.Outcome.TASK_IN_HAND;
-		}
-		if ("NO_SKIPS".equals(reason))
-		{
-			return TaskRoll.Outcome.NO_SKIPS;
-		}
-		if ("ALREADY_ROLLED".equals(reason))
-		{
-			return TaskRoll.Outcome.ALREADY_ROLLED;
-		}
-		if ("TASK_CHANGED".equals(reason))
-		{
-			return TaskRoll.Outcome.TASK_CHANGED;
-		}
-		return TaskRoll.Outcome.REFUSED;
+		return Stream.of(TaskRoll.Outcome.TASK_IN_HAND, TaskRoll.Outcome.NO_SKIPS, TaskRoll.Outcome.ALREADY_ROLLED, TaskRoll.Outcome.TASK_CHANGED)
+			.filter(outcome -> outcome.name().equals(reason))
+			.findFirst()
+			.orElse(TaskRoll.Outcome.REFUSED);
 	}
 
 	/** The string at {@code field}; null when there is none. */
@@ -222,7 +277,7 @@ public class ClanApiClient
 		{
 			var items = gson.fromJson(body.get(field), type);
 			return items != null && Arrays.stream(items).allMatch(item -> item != null && complete.test(item))
-				? Arrays.asList(items)
+				? List.of(items)
 				: null;
 		};
 	}
@@ -256,6 +311,48 @@ public class ClanApiClient
 		return rank.getRankAbove() == null || rank.getRankAbove().getName() != null;
 	}
 
+	private static boolean complete(ApiEvent event)
+	{
+		return event.getTitle() != null;
+	}
+
+	private static boolean complete(ApiAnnouncement announcement)
+	{
+		return announcement.getAuthor() != null && announcement.getText() != null;
+	}
+
+	private static boolean complete(ApiPointChange change)
+	{
+		return change.getDescription() != null;
+	}
+
+	private static boolean complete(ApiKnownName name)
+	{
+		return name.getRsn() != null && name.getKind() != null;
+	}
+
+	private static boolean complete(ApiApprovalQueue queue)
+	{
+		return queue.getLabel() != null;
+	}
+
+	private static boolean complete(ApiRosterCheck check)
+	{
+		return check.getNameChanges() != null && check.getLeftClan() != null
+			&& check.getNameChanges().stream().allMatch(change -> change != null && change.getOldRsn() != null && change.getNewRsn() != null)
+			&& check.getLeftClan().stream().allMatch(departed -> departed != null && departed.getRsn() != null);
+	}
+
+	/**
+	 * A failed request for an extra does not fail the download.
+	 *
+	 * @param then receives what was read, null when there is none, and whether the request failed
+	 */
+	private <T> void getOptional(Download download, String path, Function<JsonObject, T> read, BiConsumer<T, Boolean> then)
+	{
+		get(download, path, read, true, failure -> then.accept(null, true), value -> then.accept(value, false));
+	}
+
 	/**
 	 * Gets the JSON object at {@code path} and passes on the result of {@code read}. Does nothing
 	 * for a stopped download.
@@ -286,7 +383,7 @@ public class ClanApiClient
 				var absent = false;
 				try (var r = response)
 				{
-					// the API answers 404 when no slayer event is running
+					// the API answers 404 when an extra is not there: no event running, no roster yet
 					absent = optional && r.code() == 404;
 					failure = absent ? null : failureOf(r);
 					if (failure == null && !absent)
@@ -325,6 +422,11 @@ public class ClanApiClient
 		if (response.code() == 401)
 		{
 			return SyncFailure.UNAUTHORIZED;
+		}
+		// a valid token without staff access, on a staff resource
+		if (response.code() == 403)
+		{
+			return SyncFailure.FORBIDDEN;
 		}
 		if (!response.isSuccessful())
 		{

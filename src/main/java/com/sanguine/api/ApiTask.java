@@ -1,25 +1,25 @@
 package com.sanguine.api;
 
 import java.util.List;
-import lombok.Data;
+import lombok.Value;
 
 /** A boss task: a bounty's, or a member's slayer task. */
-@Data
+@Value
 public class ApiTask
 {
-	private String boss;
+	String boss;
 	/** The boss's hiscore key, e.g. {@code kril_tsutsaroth}. */
-	private String metric;
+	String metric;
 	/** Other bosses whose drops count as well. */
-	private List<String> alsoCounts;
+	List<String> alsoCounts;
 	/** The only items that count; empty when any drop worth points does. */
-	private List<String> onlyItems;
+	List<String> onlyItems;
 	/** A requirement to know about, e.g. a slayer level; null when there is none. */
-	private String note;
+	String note;
 	/** Slayer tasks only: the ISO time it was assigned, which identifies the task. */
-	private String assignedAt;
+	String assignedAt;
 	/** Slayer tasks only: the ISO time from which a new task is free. */
-	private String freeNewTaskAt;
+	String freeNewTaskAt;
 	/** Slayer tasks only: whether skipping costs no skip, as for a boss that needs a slayer task in game. */
-	private boolean skipIsFree;
+	boolean skipIsFree;
 }

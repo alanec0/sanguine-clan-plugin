@@ -1,25 +1,25 @@
 package com.sanguine.api;
 
 import com.google.gson.annotations.SerializedName;
-import lombok.Data;
+import lombok.Value;
 
 /** A member's standing in the running slayer event, from GET /members/{discordId}/slayer. */
-@Data
+@Value
 public class ApiSlayer
 {
-	@Data
+	@Value
 	public static class Event
 	{
-		private String name;
+		String name;
 		@SerializedName("isCompetition")
-		private boolean competition;
+		boolean competition;
 		/** ISO time; null for the standing event, which has no end. */
-		private String endsAt;
+		String endsAt;
 	}
 
-	private Event event;
+	Event event;
 	/** Null with no task in hand. */
-	private ApiTask task;
-	private int tasksCompleted;
-	private int skips;
+	ApiTask task;
+	int tasksCompleted;
+	int skips;
 }

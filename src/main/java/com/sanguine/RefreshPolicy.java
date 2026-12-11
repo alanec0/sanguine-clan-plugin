@@ -8,6 +8,8 @@ final class RefreshPolicy
 {
 	/** Minimum time between any two downloads, and before the first retry. */
 	static final Duration MIN_SPACING = Duration.ofMinutes(1);
+	/** Between two roster uploads, failed or not. */
+	static final Duration UPLOAD_SPACING = Duration.ofMinutes(10);
 
 	private RefreshPolicy()
 	{

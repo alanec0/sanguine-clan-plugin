@@ -1,6 +1,8 @@
 package com.sanguine;
 
 import com.sanguine.api.ApiBounty;
+import com.sanguine.api.ApiMember;
+import com.sanguine.api.ApiPointChange;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.MemberData;
@@ -9,23 +11,29 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Value;
 import lombok.With;
 import net.runelite.client.hiscore.HiscoreSkill;
 import net.runelite.client.hiscore.HiscoreSkillType;
 import net.runelite.client.util.QuantityFormatter;
 
-/** The member's standing, slayer task and the open bounties, as display text. */
+/** Everything the member view shows, as display text. */
 @Value
 class MemberOverview
 {
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 	private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
+	private static final int ANNOUNCEMENT_LENGTH = 120;
+	private static final int LEADERS = 10;
 
 	@Value
 	static class Card
@@ -42,6 +50,18 @@ class MemberOverview
 		{
 			return ". " + String.join(". ", details.subList(0, Math.min(2, details.size()))) + ".";
 		}
+	}
+
+	/** A running event, a staff announcement, a point change or the points board. */
+	@Value
+	static class Post
+	{
+		String title;
+		/** Sprite id of the boss, skill or raid it is about; null for anything else. */
+		Integer sprite;
+		List<String> details;
+		/** A web page with the rest of it; null when there is none. */
+		String url;
 	}
 
 	/** The button under the slayer task. */
@@ -86,14 +106,20 @@ class MemberOverview
 	/** Standing lines, or the reason there is no task. */
 	List<String> slayerNotes;
 	List<Card> bounties;
+	/** What the clan is running; null when the API could not say. */
+	List<Post> events;
+	/** What staff announced lately, newest first; empty when there is nothing or the API could not say. */
+	List<Post> announcements;
+	/** The member's newest point changes, newest first; empty when there are none or the API could not say. */
+	List<Post> recentPoints;
+	/** The top of the all-time points board under the member's own place on it; null for a member with no points on record. */
+	Post leaderboard;
 	/** Null when no task can be requested: no event, or a task in hand and no skip available. */
 	@With
 	TaskAction taskAction;
 
 	static MemberOverview of(MemberData data, Instant now, ZoneId zone)
 	{
-		var bounties = data.getBounties().stream().map(bounty -> card(bounty, now, zone)).collect(Collectors.toList());
-		var stats = stats(data);
 		var earned = data.getRank();
 		var above = earned == null ? null : earned.getRankAbove();
 		var shown = earned == null ? null : earned.getShownRank();
@@ -102,103 +128,176 @@ class MemberOverview
 			above.getName(),
 			QuantityFormatter.formatNumber(above.getPointsNeeded()) + " to " + above.getName(),
 			(int) Math.min(99, Math.round(100 * above.getProgress())));
-		var rank = above == null && shown != null ? "Rank: " + shown : null;
 		var slayer = data.getSlayer();
-		if (slayer == null)
-		{
-			String why;
-			if (data.getMe().getDiscordId() == null)
-			{
-				why = "This token is not a clan member's own, so it has no slayer task. Get yours with /apitoken create in the clan Discord.";
-			}
-			else if (data.isSlayerFailed())
-			{
-				why = "Your slayer standing could not be loaded. It is asked for again with the next refresh.";
-			}
-			else
-			{
-				why = "No slayer event is running.";
-			}
-			return new MemberOverview(stats, progress, rank, null, Collections.singletonList(why), bounties, null);
-		}
+		var task = slayer == null ? null : slayer.getTask();
+		return new MemberOverview(
+			stats(data),
+			progress,
+			above == null && shown != null ? "Rank: " + shown : null,
+			task == null ? null : card(task, now, zone),
+			slayer == null ? List.of(noStanding(data)) : slayerNotes(slayer, now, zone),
+			data.getBounties().stream().map(bounty -> card(bounty, now, zone)).collect(Collectors.toUnmodifiableList()),
+			events(data, now, zone),
+			announcements(data, now, zone),
+			recentPoints(data, now, zone),
+			leaderboard(data),
+			slayer == null ? null : taskAction(slayer, now));
+	}
 
-		Card task = null;
-		var notes = new ArrayList<String>();
-		if (slayer.getTask() != null)
+	/** Why there is no slayer standing to show. */
+	private static String noStanding(MemberData data)
+	{
+		if (data.getMe().getDiscordId() == null)
 		{
-			var details = new ArrayList<String>();
-			addRules(slayer.getTask(), details);
-			var free = instant(slayer.getTask().getFreeNewTaskAt());
-			if (free != null)
-			{
-				details.add(free.isAfter(now) ? "Free new task from " + format(free, now, zone) : "A free new task is available");
-			}
-			task = new Card(null, slayer.getTask().getBoss(), sprite(slayer.getTask()), details);
+			return "This token is not a clan member's own, so it has no slayer task. Get yours with /apitoken create in the clan Discord.";
 		}
-		else
-		{
-			notes.add("No task in hand.");
-		}
-		notes.add(count(slayer.getTasksCompleted(), "task") + " completed, " + count(slayer.getSkips(), "skip"));
+		return data.isSlayerFailed()
+			? "Your slayer standing could not be loaded. It is asked for again with the next refresh."
+			: "No slayer event is running.";
+	}
 
+	/** The task in hand: what counts for it, and when a new one is free. */
+	private static Card card(ApiTask task, Instant now, ZoneId zone)
+	{
+		var free = instant(task.getFreeNewTaskAt());
+		var freeFrom = Stream.ofNullable(free)
+			.map(from -> from.isAfter(now) ? "Free new task from " + format(from, now, zone) : "A free new task is available");
+		return new Card(null, task.getBoss(), sprite(task), Stream.concat(rules(task), freeFrom).collect(Collectors.toUnmodifiableList()));
+	}
+
+	private static List<String> slayerNotes(ApiSlayer slayer, Instant now, ZoneId zone)
+	{
 		var event = slayer.getEvent();
 		var ends = instant(event.getEndsAt());
-		if (ends != null && event.isCompetition())
+		return Stream.of(
+				slayer.getTask() == null ? "No task in hand." : null,
+				count(slayer.getTasksCompleted(), "task") + " completed, " + count(slayer.getSkips(), "skip"),
+				ends != null && event.isCompetition() ? event.getName() + " ends " + format(ends, now, zone) : null)
+			.filter(Objects::nonNull)
+			.collect(Collectors.toUnmodifiableList());
+	}
+
+	private static List<Post> events(MemberData data, Instant now, ZoneId zone)
+	{
+		if (data.getEvents() == null)
 		{
-			notes.add(event.getName() + " ends " + format(ends, now, zone));
+			return null;
 		}
-		return new MemberOverview(stats, progress, rank, task, notes, bounties, taskAction(slayer, now));
+		return data.getEvents().stream().map(event ->
+		{
+			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> "Ends " + format(end, now, zone));
+			return new Post(event.getTitle(), sprite(event.getMetric()), ends.collect(Collectors.toUnmodifiableList()), event.getUrl());
+		}).collect(Collectors.toUnmodifiableList());
+	}
+
+	private static List<Post> recentPoints(MemberData data, Instant now, ZoneId zone)
+	{
+		if (data.getPointChanges() == null)
+		{
+			return List.of();
+		}
+		return data.getPointChanges().stream().map(change ->
+		{
+			var at = instant(change.getAt());
+			var amount = (change.getPoints() > 0 ? "+" : "")
+				+ count(change.getPoints(), ApiPointChange.CLAN_POINTS.equals(change.getBucket()) ? "clan point" : "point");
+			return new Post(at == null ? amount : amount + ", " + format(at, now, zone), sprite(change.getMetric()),
+				List.of(change.getDescription()), null);
+		}).collect(Collectors.toUnmodifiableList());
+	}
+
+	private static Post leaderboard(MemberData data)
+	{
+		var ranked = data.getRecords().getMembers().stream()
+			.filter(member -> member.getPoints() != null)
+			.sorted(Comparator.comparing(ApiMember::getPoints).reversed())
+			.collect(Collectors.toUnmodifiableList());
+		var leaders = ranked.stream().limit(LEADERS)
+			.map(member -> place(member, ranked) + ". " + member.getRsn() + ": " + QuantityFormatter.formatNumber(member.getPoints()))
+			.collect(Collectors.toUnmodifiableList());
+		return own(data)
+			.map(own -> new Post("You are #" + place(own, ranked) + " of " + ranked.size(), null, leaders, null))
+			.orElse(null);
+	}
+
+	/** The token owner's record, when it has points. */
+	private static Optional<ApiMember> own(MemberData data)
+	{
+		var id = data.getMe().getDiscordId();
+		return data.getRecords().getMembers().stream()
+			.filter(member -> id != null && id.equals(member.getDiscordId()) && member.getPoints() != null)
+			.findFirst();
+	}
+
+	/** Members level on points share a place. */
+	private static long place(ApiMember member, List<ApiMember> ranked)
+	{
+		return 1 + ranked.stream().filter(other -> other.getPoints() > member.getPoints()).count();
+	}
+
+	private static List<Post> announcements(MemberData data, Instant now, ZoneId zone)
+	{
+		if (data.getAnnouncements() == null)
+		{
+			return List.of();
+		}
+		return data.getAnnouncements().stream().map(announcement ->
+		{
+			var posted = instant(announcement.getPostedAt());
+			var text = announcement.getText();
+			return new Post(
+				posted == null ? announcement.getAuthor() : announcement.getAuthor() + ", " + format(posted, now, zone),
+				null,
+				List.of(text.length() > ANNOUNCEMENT_LENGTH ? text.substring(0, ANNOUNCEMENT_LENGTH).trim() + "..." : text),
+				announcement.getUrl());
+		}).collect(Collectors.toUnmodifiableList());
 	}
 
 	private static Card card(ApiBounty bounty, Instant now, ZoneId zone)
 	{
-		var details = new ArrayList<String>();
 		var reward = count(bounty.getRewardClanPoints(), "clan point");
-		details.add(bounty.getMaxWinners() > 1
-			? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left"
-			: reward);
 		var ends = instant(bounty.getExpiresAt());
-		if (bounty.getExpiresAt() == null)
-		{
-			details.add("Open until claimed");
-		}
-		else if (ends != null)
-		{
-			details.add("Ends " + format(ends, now, zone));
-		}
-		addRules(bounty.getTask(), details);
-		return new Card(bounty.getId(), bounty.getTask().getBoss(), sprite(bounty.getTask()), details);
+		var terms = Stream.of(
+				bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward,
+				bounty.getExpiresAt() == null ? "Open until claimed" : ends == null ? null : "Ends " + format(ends, now, zone))
+			.filter(Objects::nonNull);
+		return new Card(bounty.getId(), bounty.getTask().getBoss(), sprite(bounty.getTask()),
+			Stream.concat(terms, rules(bounty.getTask())).collect(Collectors.toUnmodifiableList()));
 	}
 
 	private static List<Stat> stats(MemberData data)
 	{
-		var stats = new ArrayList<Stat>();
-		for (var member : data.getMembers())
-		{
-			if (member.getDiscordId() != null && member.getDiscordId().equals(data.getMe().getDiscordId()) && member.getPoints() != null)
-			{
-				stats.add(new Stat("Points", QuantityFormatter.formatNumber(member.getPoints())));
-				if (member.getClanPoints() != null)
-				{
-					stats.add(new Stat("Clan points", QuantityFormatter.formatNumber(member.getClanPoints())));
-				}
-			}
-		}
-		return stats;
+		return own(data)
+			.map(own -> Stream.of(
+					new Stat("Points", QuantityFormatter.formatNumber(own.getPoints())),
+					own.getClanPoints() == null ? null : new Stat("Clan points", QuantityFormatter.formatNumber(own.getClanPoints())))
+				.filter(Objects::nonNull)
+				.collect(Collectors.toUnmodifiableList()))
+			.orElse(List.of());
 	}
 
-	/** The API's metric is the lower-case name of the boss's {@link HiscoreSkill}. */
+	/** The sprite of a task's boss; null when RuneLite lists no boss under its metric. */
 	private static Integer sprite(ApiTask task)
 	{
-		try
-		{
-			var boss = task.getMetric() == null ? null : HiscoreSkill.valueOf(task.getMetric().toUpperCase(Locale.ENGLISH));
-			return boss == null || boss.getType() != HiscoreSkillType.BOSS ? null : boss.getSpriteId();
-		}
-		catch (IllegalArgumentException e)
-		{
-			return null;
-		}
+		var boss = hiscore(task.getMetric());
+		return boss == null || boss.getType() != HiscoreSkillType.BOSS ? null : boss.getSpriteId();
+	}
+
+	/** The sprite of the boss, raid or skill under a metric; null with no metric and when RuneLite has none. */
+	private static Integer sprite(String metric)
+	{
+		var about = hiscore(metric);
+		return about == null || about.getSpriteId() < 0 ? null : about.getSpriteId();
+	}
+
+	/** The API's metric is the lower-case name of a {@link HiscoreSkill}, runecrafting aside. Null when RuneLite has none. */
+	private static HiscoreSkill hiscore(String metric)
+	{
+		var name = "runecrafting".equals(metric) ? HiscoreSkill.RUNECRAFT.name() : metric;
+		return Arrays.stream(HiscoreSkill.values())
+			.filter(skill -> skill.name().equalsIgnoreCase(name))
+			.findFirst()
+			.orElse(null);
 	}
 
 	/** Chooses the button by the API's rules. The API still decides, so the request can be refused. */
@@ -254,21 +353,14 @@ class MemberOverview
 		}
 	}
 
-	/** Adds the other bosses that count, the item restriction and the note. */
-	private static void addRules(ApiTask task, List<String> details)
+	/** The other bosses that count, the item restriction and the note, each when the task has one. */
+	private static Stream<String> rules(ApiTask task)
 	{
-		if (!task.getAlsoCounts().isEmpty())
-		{
-			details.add("Also counts: " + String.join(", ", task.getAlsoCounts()));
-		}
-		if (!task.getOnlyItems().isEmpty())
-		{
-			details.add("Only counts: " + String.join(", ", task.getOnlyItems()));
-		}
-		if (task.getNote() != null)
-		{
-			details.add(task.getNote());
-		}
+		return Stream.of(
+				task.getAlsoCounts().isEmpty() ? null : "Also counts: " + String.join(", ", task.getAlsoCounts()),
+				task.getOnlyItems().isEmpty() ? null : "Only counts: " + String.join(", ", task.getOnlyItems()),
+				task.getNote())
+			.filter(Objects::nonNull);
 	}
 
 	private static String count(int number, String noun)
@@ -290,7 +382,7 @@ class MemberOverview
 	}
 
 	/** Time of day, with the date when it is not today. */
-	private static String format(Instant time, Instant now, ZoneId zone)
+	static String format(Instant time, Instant now, ZoneId zone)
 	{
 		var today = time.atZone(zone).toLocalDate().equals(now.atZone(zone).toLocalDate());
 		return (today ? TIME : DAY_AND_TIME).format(time.atZone(zone));

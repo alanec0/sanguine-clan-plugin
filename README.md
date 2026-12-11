@@ -2,7 +2,8 @@
 
 RuneLite plugin for members of the Sanguine clan. It puts your points and rank, your
 Sanguine Slayer task and the clan's open bounties in a side panel. You can also get a new
-slayer task from it and look up other clan members by name.
+slayer task from it and look up other clan members by name. Clan staff get extra tools for
+checking the in-game clan against the clan's records.
 
 It doesn't do anything in game for you. It only shows clan info.
 
@@ -14,6 +15,9 @@ It doesn't do anything in game for you. It only shows clan info.
    token.
 2. Paste it into **API token** in the plugin settings.
 
+Staff tools show up once the clan owner has run `/apitoken staff` for you, and only while
+you're on the mod team.
+
 ## What you get
 
 - **Your account:** points, clan points and progress to your next rank.
@@ -24,23 +28,89 @@ It doesn't do anything in game for you. It only shows clan info.
   Buying skips is Discord only.
 - **Bounties:** every open bounty with the boss, reward, winners left, when it ends and
   what counts.
+- **Events:** what the clan is running right now (boss, skill and raid of the week and the
+  votes that pick them, learner raids, a slayer competition, a tile race or bingo) and when
+  each ends, with the icon of the week's boss, skill or raid. Click one to open its page,
+  or a vote to open its poll in Discord.
+- **Announcements:** the start of the last few things staff posted in the Discord's
+  announcements and events channels, and of the bot's posts about votes and events. Click
+  one to open it in Discord.
+- **Points tab:** your last ten point changes (how many points or clan points, when, and
+  what each was for), and under them the top ten of the clan's all-time points board with
+  your own place on it.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
   points, slayer tasks and alts.
 - **Infoboxes:** one for your task and one for open bounties.
-- **Chat messages:** when a bounty opens or closes and when a new task is free. Only you
-  see them.
+- **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
+  (also one from the last day that you weren't logged in for), and when a new task is
+  free. Only you see them.
 
-Infoboxes and chat messages can each be turned off in the settings.
+Infoboxes and chat messages can each be turned off in the settings. Click the header of a
+section (Slayer task, Bounties, Events and so on) to hide it; click again to bring it
+back. The plugin remembers which ones you've hidden.
+
+## Staff tools
+
+Staff get a **Staff** view next to the member one, with three tabs. A number on a tab is
+how many things on it need doing.
+
+**Now**
+
+- **Lookup:** the member lookup, plus the rank the account should hold, its rank in game,
+  Discord join date, last recorded activity, any blacklist entry, and what the clan knows
+  about a name that isn't a member's.
+- **Waiting on staff:** how many applications and raid, PB and event submissions are
+  waiting. A row with a link opens it in the browser. You can get a chat message for what
+  is waiting when you log in, and again whenever one of them grows.
+- **Applicants:** everyone who has applied and isn't confirmed, by name. The ones already
+  in the in-game clan come first, then the ones in the clan chat. Someone already in the
+  clan has a **Copy** button that puts their `/confirm` command on the clipboard, to paste
+  into Discord.
+- **Guests in clan chat:** every guest in the clan chat, labelled as a member's alt, a
+  member guesting, an applicant, someone in the Discord, blacklisted (with the reason) or
+  unknown. Unknown, blacklisted and applicants come first. You can get a chat message when
+  a guest joins, once per guest per login.
+
+**Ranks**
+
+- **Rank changes:** accounts whose in-game rank differs from the rank their points earn,
+  as `current -> expected`. Alts are marked with their owner. Members whose rank isn't set
+  by points aren't listed. **Copy** puts the list on the clipboard.
+- **Blacklisted, in the clan:** accounts in the in-game clan whose name is on the
+  blacklist, with the reason.
+
+**Roster**
+
+- **Roster age:** how old the newest roster the clan API holds is, whoever uploaded it.
+  The API acts on none older than a week.
+- **Probable name changes:** an unrecorded account that's very likely a recorded one under
+  a new name. **Copy** gives the `/renamealt` command for an alt, and the new name for a
+  main, whose record is their Discord nickname.
+- **Left the clan, still verified:** verified members whose main used to be in the in-game
+  clan and is gone.
+- **In the clan, unrecorded:** accounts in the in-game clan that match no verified member
+  or registered alt.
+- **Verified, not in the clan:** verified Discord members whose main isn't in the in-game
+  clan.
+- **Joined in the last 7 days:** accounts new to the in-game clan, newest first, each
+  labelled as a member, a member's alt, an applicant or unknown.
+- **Quiet for N+ days:** members with no drop, raid, task, event placement or PB recorded
+  for that long (60 days by default). It doesn't measure time played, so someone who plays
+  daily and never submits anything is listed too.
+
+Ranks and guests are only checked while you're on an account in Sanguine PvM.
 
 ## What it sends
 
 The plugin only talks to the clan's own API, and only once you've entered a token. It
 doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 
-- A sync is five GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`
-  and `/members`. It runs when you log in and then every 10 minutes. You can change the
-  interval, but it never syncs more than once a minute, Refresh button included.
+- A sync is eight GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
+  `/members`, `/events`, `/announcements` and `/members/{id}/points`. It runs when you
+  log in and then every 10 minutes. You can change the interval, but it never syncs more
+  than once a minute, Refresh button included.
+- For staff a sync is three more GETs: `/known-names`, `/approvals` and `/roster-check`.
 - Every request has your token and the name of the account you're logged in to. Nothing
   else about you or your game is sent.
 - If a sync fails it backs off: 1 minute, then 2, 4 and so on, up to the refresh interval.
@@ -50,11 +120,24 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
   and it's never retried. If no answer comes back, the panel says your task may or may not
   have changed and waits for the next sync to find out. If you've picked up a different
   task in Discord since the panel last synced, nothing changes.
-- Lookups use the member list that's already downloaded, so looking someone up sends
-  nothing. The right-click option only opens the panel.
+- Lookups and the guest check use what's already downloaded, so looking someone up or a
+  guest joining sends nothing. The right-click option only opens the panel.
 - Clearing the token or turning the plugin off stops a sync in progress and clears what
   was downloaded. Logging in to a different account clears it too and syncs again for that
   account.
+
+### The roster upload
+
+Staff only, off by default, with its own switch. When it's on, the plugin sends the in-game
+clan member list (each account's name, rank and join date, plus the clan's name) to
+`POST /roster-snapshots`. It's the only thing the plugin ever uploads, and the Discord bot
+uses it for its nightly roster report.
+
+- It only uploads while you're on an account in Sanguine PvM, so an account in another
+  clan never uploads that clan.
+- It uploads once after login and again only when the list changes, at most once every 10
+  minutes. A failed upload is retried after 10 minutes.
+- Nothing about players who aren't in the clan is sent.
 
 ## Settings
 
@@ -64,9 +147,20 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 | Refresh every | 10 minutes | 5 to 240 |
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
+| Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |
+
+Staff settings are in the Moderation section, which is closed by default and does nothing
+without staff access.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Upload clan roster | off | See "The roster upload" |
+| Chat notice for guests | Unknown or blacklisted | Off, unknown or blacklisted (applicants too), or every guest |
+| Chat notice for work waiting | on | What is waiting on staff as you log in, and again when a queue grows |
+| Quiet after (days) | 60 | 0 turns the "Quiet for" list off |
 
 ## Building
 

@@ -67,8 +67,8 @@ public class RefreshPolicyTest
 	@Test
 	public void elapsedCountsFromTheGivenMomentAndNothingBeforeMeansYes()
 	{
-		assertTrue(RefreshPolicy.elapsed(null, RefreshPolicy.MIN_SPACING, NOW));
-		assertFalse(RefreshPolicy.elapsed(ago(Duration.ofSeconds(59)), RefreshPolicy.MIN_SPACING, NOW));
-		assertTrue(RefreshPolicy.elapsed(ago(Duration.ofMinutes(1)), RefreshPolicy.MIN_SPACING, NOW));
+		assertTrue(RefreshPolicy.elapsed(null, RefreshPolicy.UPLOAD_SPACING, NOW));
+		assertFalse(RefreshPolicy.elapsed(ago(Duration.ofMinutes(9)), RefreshPolicy.UPLOAD_SPACING, NOW));
+		assertTrue(RefreshPolicy.elapsed(ago(Duration.ofMinutes(10)), RefreshPolicy.UPLOAD_SPACING, NOW));
 	}
 }

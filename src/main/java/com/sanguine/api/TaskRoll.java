@@ -12,7 +12,6 @@ public class TaskRoll
 		ROLLED,
 		/** The current task stays: a free one is not due and no skip was requested. */
 		TASK_IN_HAND,
-		/** A skip was requested and the member has none. */
 		NO_SKIPS,
 		/** A concurrent request from this member was answered first; its task is the current one. */
 		ALREADY_ROLLED,
@@ -23,7 +22,6 @@ public class TaskRoll
 		NO_EVENT,
 		/** The member holds no rank yet; the Discord command requires one too. */
 		NOT_ALLOWED,
-		/** The API rejected the token. */
 		UNAUTHORIZED,
 		/** No answer or an unreadable one, so the task may or may not have changed. */
 		UNKNOWN

@@ -36,7 +36,7 @@ class ClanInfoBox extends InfoBox
 	static ClanInfoBox ofTask(BufferedImage image, Plugin plugin, MemberOverview.Card task)
 	{
 		var lines = Stream.concat(Stream.of("Sanguine slayer task: " + task.getTitle()), task.getDetails().stream())
-			.collect(Collectors.toList());
+			.collect(Collectors.toUnmodifiableList());
 		return new ClanInfoBox(image, plugin, "SanguineSlayerTask", task, task.getSprite(), null, lines);
 	}
 
@@ -45,7 +45,7 @@ class ClanInfoBox extends InfoBox
 	{
 		var heading = bounties.size() == 1 ? "Sanguine bounty" : "Sanguine bounties";
 		var lines = Stream.concat(Stream.of(heading), bounties.stream().map(bounty -> bounty.getTitle() + bounty.terms()))
-			.collect(Collectors.toList());
+			.collect(Collectors.toUnmodifiableList());
 		return new ClanInfoBox(image, plugin, "SanguineBounties", bounties, HiscoreSkill.BOUNTY_HUNTER_HUNTER.getSpriteId(),
 			String.valueOf(bounties.size()), lines);
 	}

@@ -1,10 +1,14 @@
 package com.sanguine;
 
+import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMember;
-import java.util.ArrayList;
-import java.util.Collections;
+import com.sanguine.api.RosterMember;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Value;
 
 /** The result of looking up an in-game name, as display text. */
@@ -15,54 +19,116 @@ class MemberLookup
 	String query;
 	/** The name as the clan records spell it. */
 	String name;
-	/** Whether the name is a clan member's main or registered alt. */
-	boolean member;
-	/** e.g. "Clan member", "Alt of Zezima", "Not a clan member". */
+	Standing standing;
+	boolean blacklisted;
+	/** e.g. "Clan member", "Alt of Zezima", "Not in the clan records". */
 	String summary;
 	List<String> details;
 
 	/**
+	 * What every member may see of a name.
+	 *
 	 * @param directory null before the first download
 	 * @param inGameRank the account's rank in the in-game clan; null when the game lists none
 	 */
 	static MemberLookup profile(String query, ClanDirectory directory, String inGameRank)
 	{
-		if (directory == null)
-		{
-			return new MemberLookup(query, query, false, "Clan data has not been downloaded yet", Collections.emptyList());
-		}
-		var account = directory.account(query);
+		var account = directory == null ? null : directory.account(query);
 		if (account == null)
 		{
-			return new MemberLookup(query, query, false, "Not a clan member", Collections.emptyList());
+			return new MemberLookup(query, query, Standing.UNCHECKED, false,
+				directory == null ? "Clan data has not been downloaded yet" : "Not a clan member", List.of());
 		}
-		var owner = account.getOwner();
-		var details = new ArrayList<String>();
-		if (inGameRank != null)
-		{
-			details.add("Rank: " + inGameRank);
-		}
-		if (owner.getPoints() != null)
-		{
-			details.add("Points: " + owner.getPoints() + (owner.getClanPoints() == null ? "" : ", clan points: " + owner.getClanPoints()));
-		}
-		if (owner.getSlayerTasksCompleted() != null)
-		{
-			details.add("Slayer tasks: " + owner.getSlayerTasksCompleted());
-		}
-		addOtherAlts(details, owner, account);
-		return new MemberLookup(query, account.getRsn(), true, account.isAlt() ? "Alt of " + owner.getRsn() : "Clan member", details);
+		var details = Stream.of(Stream.ofNullable(inGameRank).map(rank -> "Rank: " + rank), earnings(account.getOwner()), otherAlts(account))
+			.flatMap(Function.identity())
+			.collect(Collectors.toUnmodifiableList());
+		return new MemberLookup(query, account.getRsn(), standingOf(account), false, summaryOf(account), details);
 	}
 
-	private static void addOtherAlts(List<String> details, ApiMember owner, ClanDirectory.Account account)
+	/**
+	 * What staff may see: the profile, the ranks, the dates and any blacklist entry.
+	 *
+	 * @param roster the in-game clan member list, or null when it cannot be read
+	 */
+	static MemberLookup find(String query, ClanDirectory directory, List<RosterMember> roster, LocalDate today)
 	{
-		var alts = owner.getAlts().stream()
-			.map(ApiMember.ApiAlt::getRsn)
-			.filter(rsn -> !Names.normalize(rsn).equals(Names.normalize(account.getRsn())))
-			.collect(Collectors.toList());
-		if (!alts.isEmpty())
+		var known = directory.known(query);
+		var account = directory.account(query);
+		var blacklisted = known != null && known.isBlacklisted();
+		if (account == null)
 		{
-			details.add((account.isAlt() ? "Other alts: " : "Alts: ") + String.join(", ", alts));
+			var name = known == null ? query : known.getRsn();
+			var standing = Standing.of(known);
+			var details = Stream.concat(inGameRank(name, roster), blacklistEntry(known)).collect(Collectors.toUnmodifiableList());
+			return new MemberLookup(query, name, standing, blacklisted, known == null ? "Not in the clan records" : standing.getLabel(), details);
 		}
+
+		var owner = account.getOwner();
+		var lastActivity = Inactivity.toDate(owner.getLastActivityAt());
+		var details = Stream.of(
+				Stream.of(account.getExpectedRank() == null ? "Rank is not set by points" : "Should be " + account.getExpectedRank()),
+				inGameRank(account.getRsn(), roster),
+				earnings(owner),
+				otherAlts(account),
+				Stream.ofNullable(Inactivity.toDate(owner.getJoinedAt())).map(joined -> "Joined Discord " + joined),
+				Stream.of(lastActivity == null
+					? "No recorded activity"
+					: "Last activity " + lastActivity + " (" + ChronoUnit.DAYS.between(lastActivity, today) + " days ago)"),
+				blacklistEntry(known))
+			.flatMap(Function.identity())
+			.collect(Collectors.toUnmodifiableList());
+		return new MemberLookup(query, account.getRsn(), standingOf(account), blacklisted, summaryOf(account), details);
+	}
+
+	private static Standing standingOf(ClanDirectory.Account account)
+	{
+		return account.isAlt() ? Standing.ALT : Standing.MEMBER;
+	}
+
+	private static String summaryOf(ClanDirectory.Account account)
+	{
+		return account.isAlt() ? "Alt of " + account.getOwner().getRsn() : "Clan member";
+	}
+
+	// Each of these returns zero or more detail lines.
+
+	private static Stream<String> earnings(ApiMember owner)
+	{
+		return Stream.concat(
+			Stream.ofNullable(owner.getPoints())
+				.map(points -> "Points: " + points + (owner.getClanPoints() == null ? "" : ", clan points: " + owner.getClanPoints())),
+			Stream.ofNullable(owner.getSlayerTasksCompleted()).map(tasks -> "Slayer tasks: " + tasks));
+	}
+
+	/** @param roster null when the in-game member list cannot be read, which adds no line */
+	private static Stream<String> inGameRank(String name, List<RosterMember> roster)
+	{
+		var wanted = Names.normalize(name);
+		return Stream.ofNullable(roster).map(listed -> listed.stream()
+			.filter(member -> Names.normalize(member.getRsn()).equals(wanted))
+			.findFirst()
+			.map(member -> "In game: " + member.getRank())
+			.orElse("Not in the in-game clan"));
+	}
+
+	private static Stream<String> otherAlts(ClanDirectory.Account account)
+	{
+		var own = Names.normalize(account.getRsn());
+		var alts = account.getOwner().getAlts().stream()
+			.map(ApiMember.ApiAlt::getRsn)
+			.filter(rsn -> !Names.normalize(rsn).equals(own))
+			.collect(Collectors.joining(", "));
+		return alts.isEmpty() ? Stream.empty() : Stream.of((account.isAlt() ? "Other alts: " : "Alts: ") + alts);
+	}
+
+	/** @param known null for a name the clan has no record of */
+	private static Stream<String> blacklistEntry(ApiKnownName known)
+	{
+		if (known == null || !known.isBlacklisted())
+		{
+			return Stream.empty();
+		}
+		var reason = known.getBlacklistReason() == null ? "" : known.getBlacklistReason().trim();
+		return Stream.of(reason.isEmpty() ? "Blacklisted" : "Blacklisted: " + reason);
 	}
 }
