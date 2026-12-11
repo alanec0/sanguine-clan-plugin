@@ -1,12 +1,10 @@
 package com.sanguine.api;
 
 import java.util.List;
-import lombok.AllArgsConstructor;
 import lombok.Value;
 
 /** Everything one sync downloads. */
 @Value
-@AllArgsConstructor
 public class MemberData
 {
 	ApiMe me;
@@ -26,11 +24,6 @@ public class MemberData
 	/** The member's newest point changes, newest first; null when the API could not say or the token belongs to no member. */
 	List<ApiPointChange> pointChanges;
 
-	/** A download in which every part was answered. */
-	public MemberData(ApiMe me, List<ApiBounty> bounties, ApiSlayer slayer, ApiRank rank, ClanData records)
-	{
-		this(me, bounties, slayer, false, rank, records, null, null, null);
-	}
 
 	/**
 	 * Carries over the earlier download's extras where this one's requests for them failed.

@@ -3,7 +3,7 @@ package com.sanguine.api;
 import java.util.List;
 import lombok.Value;
 
-/** A verified clan member, from GET /members. Staff get every field, a member the profile: names, points and tasks. */
+/** A verified clan member, from GET /members. Staff get every field; a member gets names, points and tasks. */
 @Value
 public class ApiMember
 {

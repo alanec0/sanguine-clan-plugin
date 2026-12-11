@@ -14,7 +14,7 @@ class Applicant
 	String name;
 	/** Null when the API did not say. */
 	String discordId;
-	/** Whether the in-game clan lists them already, so that confirming them is all that is left. */
+	/** Whether they are already in the in-game clan, so only confirming them is left. */
 	boolean inClan;
 	/** Whether they are a guest in the clan chat right now. */
 	boolean inChat;

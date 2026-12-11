@@ -5,9 +5,8 @@ import java.util.List;
 import lombok.Value;
 
 /**
- * The roster the API was last sent, checked against the records and the rosters before it,
- * from GET /roster-check. Its rank changes and unknown accounts are not read: the plugin
- * works those out from the live roster.
+ * The API's check of the roster it was last sent, from GET /roster-check. Only the name changes
+ * and departures are read: the plugin works out the rest from the live roster.
  */
 @Value
 public class ApiRosterCheck

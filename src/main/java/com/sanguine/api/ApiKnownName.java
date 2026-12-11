@@ -10,7 +10,6 @@ public class ApiKnownName
 	public static final String KIND_ALT = "alt";
 	public static final String KIND_APPLICANT = "applicant";
 	public static final String KIND_DISCORD = "discord";
-
 	public static final String KIND_BLACKLISTED = "blacklisted";
 
 	String rsn;

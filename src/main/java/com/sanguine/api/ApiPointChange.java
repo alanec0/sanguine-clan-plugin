@@ -14,7 +14,6 @@ public class ApiPointChange
 	int points;
 	/** The balance it moved: {@link #CLAN_POINTS}, or the points that earn ranks. */
 	String bucket;
-	/** What it was for. */
 	String description;
 	/** The Wise Old Man metric of the boss or raid it came from; null for none. */
 	String metric;

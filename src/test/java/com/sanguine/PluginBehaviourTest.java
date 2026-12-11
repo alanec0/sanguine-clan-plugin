@@ -1043,9 +1043,9 @@ public class PluginBehaviourTest
 			RECORDS.getNames(), RECORDS.getApprovals(),
 			Fixtures.rosterCheck(Collections.singletonList(Fixtures.renamed("Alt One", "New Name", true)), "Gone Away"));
 		logIn();
-		onDownloaded.accept(new MemberData(DATA.getMe(),
+		onDownloaded.accept(Fixtures.download(DATA.getMe(),
 			Collections.singletonList(Fixtures.bounty("b1", Fixtures.task("Zulrah"), null)),
-			Fixtures.slayer(Fixtures.task("Vorkath")), null, data));
+			Fixtures.slayer(Fixtures.task("Vorkath")), data));
 		onUploadFailed.accept(SyncFailure.NETWORK);
 		var entry = menuEntry(MenuAction.CC_OP, InterfaceID.ClansSidepanel.PLAYERLIST, "Add ignore");
 		click(offerLookup(entry), entry);

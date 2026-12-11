@@ -90,7 +90,7 @@ class MemberLookup
 		return account.isAlt() ? "Alt of " + account.getOwner().getRsn() : "Clan member";
 	}
 
-	// Each of these is the lines a lookup has on one subject, which may be none.
+	// Each of these returns zero or more detail lines.
 
 	private static Stream<String> earnings(ApiMember owner)
 	{
@@ -100,7 +100,7 @@ class MemberLookup
 			Stream.ofNullable(owner.getSlayerTasksCompleted()).map(tasks -> "Slayer tasks: " + tasks));
 	}
 
-	/** @param roster null when the in-game member list cannot be read, which leaves the rank unsaid */
+	/** @param roster null when the in-game member list cannot be read, which adds no line */
 	private static Stream<String> inGameRank(String name, List<RosterMember> roster)
 	{
 		var wanted = Names.normalize(name);

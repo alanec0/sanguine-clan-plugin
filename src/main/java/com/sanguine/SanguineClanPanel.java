@@ -322,20 +322,15 @@ class SanguineClanPanel extends PluginPanel
 	}
 
 	/**
-	 * Adds the header of a section of the member view. A click on it hides the section under it, or shows it again.
+	 * Adds a section's header, which collapses or expands the section when clicked.
 	 *
-	 * @param title what the section is kept as when hidden, whatever its header reads
-	 * @return whether the section is shown, so its content is to be added
+	 * @param title the name the collapsed state is stored under, whatever the header reads
+	 * @return whether the section is expanded, so its content should be added
 	 */
 	private boolean open(String title, JLabel header, Set<String> collapsed)
 	{
 		var shown = !collapsed.contains(title);
-		var row = new JPanel(new BorderLayout(4, 0));
-		row.setBackground(ColorScheme.DARK_GRAY_COLOR);
-		// the spacing moves to the row, so a click anywhere on it counts
-		row.setBorder(header.getBorder());
-		header.setBorder(null);
-		row.add(header, BorderLayout.CENTER);
+		var row = headerRow(header);
 		row.add(line(shown ? "-" : "+", ColorScheme.LIGHT_GRAY_COLOR), BorderLayout.EAST);
 		row.setToolTipText(shown ? "Click to hide" : "Click to show");
 		row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -414,12 +409,7 @@ class SanguineClanPanel extends PluginPanel
 	{
 		tab.add(header("Lookup"));
 		var block = block();
-		var name = line(lookup.getName(), Color.WHITE);
-		if (rankIcon != null)
-		{
-			name.setIcon(new ImageIcon(rankIcon));
-		}
-		block.add(name);
+		block.add(rank(lookup.getName(), rankIcon));
 		block.add(line(lookup.getSummary(), standingColor(lookup.getStanding(), lookup.isBlacklisted())));
 		lookup.getDetails().forEach(detail -> block.add(wrapped(detail, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH)));
 		tab.add(block);
@@ -477,13 +467,7 @@ class SanguineClanPanel extends PluginPanel
 	private void addRanks(RosterReport report)
 	{
 		var mismatches = report.getRankMismatches();
-		var rankHeader = new JPanel(new BorderLayout(4, 0));
-		rankHeader.setBackground(ColorScheme.DARK_GRAY_COLOR);
-		var rankTitle = header("Rank changes", mismatches.size());
-		// the spacing moves to the row, so the button is not stretched over it
-		rankHeader.setBorder(rankTitle.getBorder());
-		rankTitle.setBorder(null);
-		rankHeader.add(rankTitle, BorderLayout.CENTER);
+		var rankHeader = headerRow(header("Rank changes", mismatches.size()));
 		if (!mismatches.isEmpty())
 		{
 			rankHeader.add(copyButton(report.rankChangesAsText(), "Copy the rank changes as text"), BorderLayout.EAST);
@@ -637,7 +621,7 @@ class SanguineClanPanel extends PluginPanel
 		return row;
 	}
 
-	/** The row above the progress bar: the current rank on the left, the points to the next on the right, each with its icon. */
+	/** The row above the progress bar: the current rank on the left, the points to the next on the right. */
 	private static JPanel ranks(MemberOverview.Progress progress, PanelModel model)
 	{
 		var next = rank(progress.getToNext(), model.getNextRankIcon());
@@ -683,6 +667,17 @@ class SanguineClanPanel extends PluginPanel
 		return label;
 	}
 
+	/** A header in a row with room on its right. The row takes over the header's spacing, so what is added sits beside the text. */
+	private static JPanel headerRow(JLabel header)
+	{
+		var row = new JPanel(new BorderLayout(4, 0));
+		row.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		row.setBorder(header.getBorder());
+		header.setBorder(null);
+		row.add(header, BorderLayout.CENTER);
+		return row;
+	}
+
 	private static JPanel tabContent()
 	{
 		var list = new JPanel(new DynamicGridLayout(0, 1, 0, 6));
@@ -725,7 +720,7 @@ class SanguineClanPanel extends PluginPanel
 		return block;
 	}
 
-	/** Makes a click on the block open {@code url}. The address comes from the API, so only ever a web page is opened. */
+	/** Makes a click on the block open {@code url}. The address comes from the API, so only an https link is opened. */
 	private static void openOnClick(JPanel block, String url)
 	{
 		if (url == null || !url.startsWith("https://"))
@@ -784,7 +779,7 @@ class SanguineClanPanel extends PluginPanel
 		return copy;
 	}
 
-	/** The tooltip of a button that copies a bot command. It never starts with a tag, so the names in it are not read as HTML. */
+	/** Starts with plain text, so Swing does not read the names in the command as HTML. */
 	private static String commandTip(String command)
 	{
 		return "Copy to paste in Discord: " + command;

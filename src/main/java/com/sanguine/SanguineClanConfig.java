@@ -175,9 +175,7 @@ public interface SanguineClanConfig extends Config
 		keyName = COLLAPSED_SECTIONS,
 		name = "Collapsed sections",
 		description = "The sections of the side panel that are hidden under their header, one per line",
-		hidden = true,
-		section = memberSection,
-		position = 6
+		hidden = true
 	)
 	default String collapsedSections()
 	{

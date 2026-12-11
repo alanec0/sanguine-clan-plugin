@@ -25,7 +25,7 @@ import net.runelite.client.hiscore.HiscoreSkill;
 import net.runelite.client.hiscore.HiscoreSkillType;
 import net.runelite.client.util.QuantityFormatter;
 
-/** The member's standing, slayer task, point changes and place on the points board, the open bounties, the running events and the announcements, as display text. */
+/** Everything the member view shows, as display text. */
 @Value
 class MemberOverview
 {
@@ -220,7 +220,7 @@ class MemberOverview
 			.orElse(null);
 	}
 
-	/** The record of the member the token belongs to, when it has points; empty for a token that belongs to no member. */
+	/** The token owner's record, when it has points. */
 	private static Optional<ApiMember> own(MemberData data)
 	{
 		var id = data.getMe().getDiscordId();
@@ -290,12 +290,7 @@ class MemberOverview
 		return about == null || about.getSpriteId() < 0 ? null : about.getSpriteId();
 	}
 
-	/**
-	 * The API's metric is the lower-case name of a {@link HiscoreSkill}, but for the one skill
-	 * Wise Old Man spells out.
-	 *
-	 * @return null when RuneLite lists none under it
-	 */
+	/** The API's metric is the lower-case name of a {@link HiscoreSkill}, runecrafting aside. Null when RuneLite has none. */
 	private static HiscoreSkill hiscore(String metric)
 	{
 		var name = "runecrafting".equals(metric) ? HiscoreSkill.RUNECRAFT.name() : metric;

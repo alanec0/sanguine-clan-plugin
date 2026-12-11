@@ -153,7 +153,7 @@ public class MemberOverviewTest
 				with(Fixtures.member("Main One", null), "discordId", "1"),
 				with(Fixtures.member("No Record", null), "points", null)))
 			.collect(Collectors.toList());
-		var data = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, null, new ClanData(members, Collections.emptyList(), null, null));
+		var data = Fixtures.download(Fixtures.me("1"), Collections.emptyList(), null, new ClanData(members, Collections.emptyList(), null, null));
 
 		assertEquals(new MemberOverview.Post("You are #11 of 11", null,
 			Arrays.asList("1. Has 5120: 5,120", "2. Has 900: 900", "2. Has 900: 900", "4. Has 300: 300", "5. Has 260: 260",
@@ -164,7 +164,7 @@ public class MemberOverviewTest
 	@Test
 	public void aTokenThatBelongsToNoMemberHasNoPlaceOnTheLeaderboard()
 	{
-		var shared = new MemberData(Fixtures.me(null), Collections.emptyList(), null, null,
+		var shared = Fixtures.download(Fixtures.me(null), Collections.emptyList(), null,
 			new ClanData(Collections.singletonList(Fixtures.member("Main One", null)), Collections.emptyList(), null, null));
 
 		assertNull(MemberOverview.of(shared, NOW, ZoneOffset.UTC).getLeaderboard());
@@ -233,7 +233,7 @@ public class MemberOverviewTest
 	@Test
 	public void aTokenThatBelongsToNoMemberIsToldWhyItHasNoTask()
 	{
-		var shared = new MemberData(Fixtures.me(null), Collections.emptyList(), null, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null));
+		var shared = Fixtures.download(Fixtures.me(null), Collections.emptyList(), null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null));
 
 		assertTrue(MemberOverview.of(shared, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("/apitoken create"));
 	}

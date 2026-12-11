@@ -2,7 +2,7 @@ package com.sanguine.api;
 
 import lombok.Value;
 
-/** A message staff, or in the events channel the clan's bot, posted in the clan Discord, from GET /announcements. */
+/** A post by staff or the clan's bot in the clan Discord, from GET /announcements. */
 @Value
 public class ApiAnnouncement
 {
@@ -10,7 +10,7 @@ public class ApiAnnouncement
 	String author;
 	/** ISO time. */
 	String postedAt;
-	/** The message as plain text, which may run over several lines. */
+	/** Plain text; may span several lines. */
 	String text;
 	/** The message in Discord. */
 	String url;

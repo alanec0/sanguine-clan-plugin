@@ -68,10 +68,9 @@ import net.runelite.client.util.Text;
 import okhttp3.HttpUrl;
 
 /**
- * Shows a clan member their standing, their slayer task and the open bounties in a side panel,
- * and gets them a new task when they ask for one. For staff it also compares what the client
- * can see (the clan chat, the clan member list) with the clan's own records. It talks to one
- * server, the clan API, and never acts in the game.
+ * A side panel with a clan member's standing, slayer task, bounties and events, and for staff a
+ * comparison of the in-game clan with the clan's records. It talks only to the clan API and
+ * never acts in the game.
  */
 @Slf4j
 @PluginDescriptor(
@@ -142,19 +141,17 @@ public class SanguineClanPlugin extends Plugin
 	private Runnable stopSync;
 	// incremented so that responses to earlier requests are ignored
 	private int generation;
-	// set when an upload is refused: what was downloaded no longer says what the token may do
+	// set when an upload is refused: the token's access has changed since the download
 	private boolean syncWanted;
 
-	// a slayer task request is in flight
 	private boolean rollInFlight;
 	// why the last task request got no task
 	private String taskNotice;
 	// set when a task request got no task: the data is stale, so no task is offered until
-	// the next download, which starts without waiting for the interval
+	// the next download, which does not wait for the interval
 	private boolean taskHeld;
 
-	// The in-game member list and what comes of comparing it with the records, as compareRoster()
-	// left them. The roster is null when it cannot be compared, and rosterNote then says why.
+	// set by compareRoster(); the roster is null when it cannot be compared, and rosterNote says why
 	private List<RosterMember> roster;
 	private String rosterNote;
 	private RosterReport rosterReport;
@@ -173,7 +170,7 @@ public class SanguineClanPlugin extends Plugin
 	private final Map<String, String> announcedBounties = new HashMap<>();
 	// events already announced in chat: title and start
 	private final Set<String> announcedEvents = new HashSet<>();
-	// how many each queue of work for staff held when it was last looked at, by label
+	// the last seen count of each staff queue, by label
 	private final Map<String, Integer> announcedApprovals = new HashMap<>();
 	// assignedAt of a task seen before a new one became free
 	private String awaitedTask;
@@ -512,7 +509,7 @@ public class SanguineClanPlugin extends Plugin
 		rollInFlight = false;
 		if (roll.getOutcome() == TaskRoll.Outcome.ROLLED)
 		{
-			// memberData is still what the request was made from: no download runs during one, and forgetData() changes the generation
+			// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
 			memberData = memberData.withSlayer(roll.getSlayer());
 			log.debug("Slayer task received");
 		}
@@ -655,8 +652,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 		else if (failure == SyncFailure.UNAUTHORIZED || failure == SyncFailure.FORBIDDEN)
 		{
-			// What was downloaded no longer says what the token may do, so it is downloaded again
-			// and that answer decides. A refused upload alone is no reason to stop downloading.
+			// the token's access has changed, so the next download decides what it may do
 			syncWanted = true;
 		}
 		publish();
@@ -680,18 +676,7 @@ public class SanguineClanPlugin extends Plugin
 			return;
 		}
 
-		var message = new ChatMessageBuilder()
-			.append(ChatColorType.NORMAL)
-			.append("Guest ")
-			.append(ChatColorType.HIGHLIGHT)
-			.append(guest.getName())
-			.append(ChatColorType.NORMAL)
-			.append(" joined the clan chat: " + guest.describe())
-			.build();
-		chatMessageManager.queue(QueuedMessage.builder()
-			.type(ChatMessageType.CONSOLE)
-			.runeLiteFormattedMessage(message)
-			.build());
+		say("Guest ", guest.getName(), " joined the clan chat: " + guest.describe());
 	}
 
 	/**
@@ -738,7 +723,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 	}
 
-	/** Announces a queue of work for staff that holds more than when it was last looked at; at the first look, any that holds something. */
+	/** Announces a staff queue that has grown since it was last seen; on the first look, any that is not empty. */
 	private void announceApprovals()
 	{
 		var queues = isStaff() ? directory.getApprovals() : null;
@@ -845,7 +830,6 @@ public class SanguineClanPlugin extends Plugin
 		showInfoBoxes(model.getOverview());
 	}
 
-	/** Hides a section of the member view under its header, or shows it again. */
 	void toggleSection(String title)
 	{
 		var collapsed = collapsedSections();
@@ -874,7 +858,7 @@ public class SanguineClanPlugin extends Plugin
 		if (memberData != null)
 		{
 			var overview = MemberOverview.of(memberData, clock.instant(), clock.getZone());
-			model.dataLine("Updated " + UPDATED_TIME.format(lastSync.atZone(clock.getZone())))
+			model.dataLine("Updated " + time(lastSync))
 				.accountName(syncedAccount)
 				.rankIcon(rankIcon(clanTitle(syncedAccount)))
 				.pointsRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getRank())))
@@ -892,7 +876,7 @@ public class SanguineClanPlugin extends Plugin
 		var today = LocalDate.now(clock);
 		var guests = guests();
 		model.staff(true)
-			.dataLine(directory.getMembers().size() + " members, updated " + UPDATED_TIME.format(lastSync.atZone(clock.getZone())))
+			.dataLine(directory.getMembers().size() + " members, updated " + time(lastSync))
 			.uploadLine(uploadLine())
 			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, today))
 			.approvals(directory.getApprovals())
@@ -951,9 +935,8 @@ public class SanguineClanPlugin extends Plugin
 	}
 
 	/**
-	 * Reads the in-game member list again and compares it with the records. Done once a minute
-	 * with refresh(), after a download and when the clan loads, so that someone joining or
-	 * leaving the clan chat costs none of it.
+	 * Reads the in-game member list and compares it with the records. Runs with refresh(), after
+	 * a download and when the clan loads, not each time someone joins or leaves the clan chat.
 	 */
 	private void compareRoster()
 	{
@@ -964,10 +947,11 @@ public class SanguineClanPlugin extends Plugin
 		inactive = null;
 		if (roster != null)
 		{
+			var today = LocalDate.now(clock);
 			var inactiveDays = config.inactiveDays();
 			rosterReport = RosterReport.compare(roster, directory);
-			recentJoins = RecentJoin.find(roster, directory, LocalDate.now(clock));
-			inactive = inactiveDays > 0 ? Inactivity.find(roster, directory, inactiveDays, LocalDate.now(clock)) : null;
+			recentJoins = RecentJoin.find(roster, directory, today);
+			inactive = inactiveDays > 0 ? Inactivity.find(roster, directory, inactiveDays, today) : null;
 		}
 	}
 
@@ -1012,7 +996,12 @@ public class SanguineClanPlugin extends Plugin
 		{
 			return "The roster upload failed. It will be tried again later.";
 		}
-		return lastUploaded == null ? null : "Roster uploaded " + UPDATED_TIME.format(lastUploaded.atZone(clock.getZone()));
+		return lastUploaded == null ? null : "Roster uploaded " + time(lastUploaded);
+	}
+
+	private String time(Instant instant)
+	{
+		return UPDATED_TIME.format(instant.atZone(clock.getZone()));
 	}
 
 	/** Whole days since the API was last sent a roster, this client's own uploads counted; null when it has none. */
@@ -1023,10 +1012,7 @@ public class SanguineClanPlugin extends Plugin
 		return newest == null ? null : ChronoUnit.DAYS.between(newest, clock.instant());
 	}
 
-	/**
-	 * The guests in the clan chat, the ones staff would want to know about first; null when not
-	 * in the chat. Another clan's chat does not count: its guests are not this clan's to check.
-	 */
+	/** The guests in the clan chat, the concerning ones first; null when not in this clan's chat. */
 	private List<GuestEntry> guests()
 	{
 		var clanChat = client.getGameState() == GameState.LOGGED_IN ? client.getClanChannel() : null;

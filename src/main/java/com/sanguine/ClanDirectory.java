@@ -41,7 +41,7 @@ final class ClanDirectory
 	/** ISO time of the roster the API checked; null when there is no check. */
 	@Getter
 	private final String rosterReceivedAt;
-	/** Whether the API's roster check could not be asked for, so the two lists above are empty for want of it. */
+	/** Whether the roster check request failed, which is why the two lists above are empty. */
 	@Getter
 	private final boolean rosterCheckFailed;
 

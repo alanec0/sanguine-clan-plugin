@@ -31,7 +31,7 @@ public class ClanApiClient
 	private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
 	private final OkHttpClient httpClient;
-	// for the POST: no retry on a failed connection and no redirects, so it is sent at most once
+	// no retries or redirects, so the slayer POST is sent at most once
 	private final OkHttpClient onceOnlyClient;
 	private final Gson gson;
 
@@ -68,10 +68,8 @@ public class ClanApiClient
 	}
 
 	/**
-	 * Downloads what every member gets (the token's owner, the open bounties, their slayer
-	 * standing, their rank, the members), for a staff token the rest of the clan's records, and
-	 * last the running events, the announcements and the member's newest point changes, one
-	 * request after the other. Those last three are optional: each is null when it cannot be had.
+	 * Downloads everything a sync shows, one request after the other. The events, announcements
+	 * and point changes are optional: each is null when its request fails.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -90,7 +88,7 @@ public class ClanApiClient
 		return () -> download.getStopped().set(true);
 	}
 
-	/** A failed rank request does not fail the download; the rank is passed on as null. */
+	/** Optional: null for a token that belongs to no member, and when the request fails. */
 	private void getRank(Download download, ApiMe me, Consumer<ApiRank> then)
 	{
 		if (me.getDiscordId() == null)
@@ -102,7 +100,7 @@ public class ClanApiClient
 			failure -> then.accept(null), then);
 	}
 
-	/** Optional: null for a token that belongs to no member, and when they cannot be had. */
+	/** Optional: null for a token that belongs to no member, and when the request fails. */
 	private void getPointChanges(Download download, ApiMe me, Consumer<List<ApiPointChange>> then)
 	{
 		if (me.getDiscordId() == null)
@@ -114,7 +112,7 @@ public class ClanApiClient
 			failure -> then.accept(null), then);
 	}
 
-	/** Optional: null when there is no standing to be had. */
+	/** Optional: null when there is no standing, and when the request fails. */
 	private void getSlayer(Download download, ApiMe me, BiConsumer<ApiSlayer, Boolean> then)
 	{
 		if (me.getDiscordId() == null)
@@ -126,9 +124,8 @@ public class ClanApiClient
 	}
 
 	/**
-	 * The members and, for staff, the known names, what is waiting on staff and the roster
-	 * check. The last two are optional: when one cannot be had it is null, marked as failed
-	 * unless the API said there is none, and the rest is still delivered.
+	 * The members and, for staff, the known names, the approval queues and the roster check. The
+	 * last two are optional: one whose request fails is null and marked as failed.
 	 */
 	private void fetchRecords(Download download, boolean staff, Consumer<SyncFailure> onFailure, Consumer<ClanData> onSuccess)
 	{
@@ -426,7 +423,7 @@ public class ClanApiClient
 		{
 			return SyncFailure.UNAUTHORIZED;
 		}
-		// the API's answer to a token that is good but not staff's, on a staff resource
+		// a valid token without staff access, on a staff resource
 		if (response.code() == 403)
 		{
 			return SyncFailure.FORBIDDEN;

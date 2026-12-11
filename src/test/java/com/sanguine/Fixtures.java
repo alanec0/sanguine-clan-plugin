@@ -33,9 +33,9 @@ final class Fixtures
 	}
 
 	/**
-	 * A copy of something the API serves with some of its fields replaced, read back from JSON as the plugin reads it.
+	 * A copy of an API model with some of its JSON fields replaced.
 	 *
-	 * @param fields the names the API gives the fields, each followed by its new value; null for a field it leaves out
+	 * @param fields JSON field names, each followed by its new value; null removes the field
 	 */
 	static <T> T with(T served, Object... fields)
 	{
@@ -148,13 +148,19 @@ final class Fixtures
 	{
 		var own = with(member("Main One", null, "Alt_One"), "discordId", "1");
 		var profiles = new ClanData(List.of(own), List.of(), null, null);
-		return new MemberData(me("1"), Arrays.asList(bounties), slayer, null, profiles);
+		return download(me("1"), Arrays.asList(bounties), slayer, profiles);
 	}
 
 	/** What staff download, with no bounty open and no slayer event running. */
 	static MemberData staffDownload(ClanData records)
 	{
-		return new MemberData(new ApiMe("1", true), List.of(), null, null, records);
+		return download(new ApiMe("1", true), List.of(), null, records);
+	}
+
+	/** A download with no rank, in which no request failed and none of the optional parts arrived. */
+	static MemberData download(ApiMe me, List<ApiBounty> bounties, ApiSlayer slayer, ClanData records)
+	{
+		return new MemberData(me, bounties, slayer, false, null, records, null, null, null);
 	}
 
 	static ClanDirectory directory(List<ApiMember> members, List<ApiKnownName> names)

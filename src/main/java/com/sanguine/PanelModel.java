@@ -25,11 +25,10 @@ class PanelModel
 	BufferedImage nextRankIcon;
 	/** Null before the first download. */
 	MemberOverview overview;
-	/** Whether a slayer task request is in flight. */
 	boolean taskBusy;
 	/** Why the last slayer task request got no task; null otherwise. */
 	String taskNotice;
-	/** The titles of the member view's sections that are hidden under their header. */
+	/** The titles of the member view's collapsed sections. */
 	@Builder.Default
 	Set<String> collapsed = Set.of();
 
@@ -45,7 +44,7 @@ class PanelModel
 	List<ApiApprovalQueue> approvals;
 	/** Who has applied and is not confirmed yet; empty when nobody has. */
 	List<Applicant> applicants;
-	/** Null when not in the clan chat, another clan's not counting as it. */
+	/** Null when not in this clan's chat. */
 	List<GuestEntry> guests;
 	/** Null when the comparison could not be made; {@link #rosterNote} then says why. */
 	RosterReport roster;
