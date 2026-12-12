@@ -6,6 +6,7 @@ import com.sanguine.api.ApiPointChange;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -76,6 +77,46 @@ class MemberOverview
 		String replacing;
 	}
 
+	/** The button that buys task skips with clan points. */
+	@Value
+	static class SkipOffer
+	{
+		/** Clan points per skip, sent with the purchase so the API charges no other. */
+		int price;
+		int spendableClanPoints;
+		int skips;
+		/** The most one purchase can buy: what the spendable clan points cover, and at most {@link #MAX_SKIPS_PER_PURCHASE}. */
+		int most;
+
+		String label()
+		{
+			return "Buy skips (" + count(price, "clan point") + " each)";
+		}
+
+		/** The confirmation for buying {@code quantity}, with what the member holds after it. */
+		String confirmation(int quantity)
+		{
+			var cost = quantity * price;
+			return "Buy " + count(quantity, "task skip") + " for " + count(cost, "clan point") + "?\n"
+				+ "You have " + count(spendableClanPoints, "clan point") + " to spend and " + count(skips, "skip") + ". "
+				+ "After this you would have " + count(spendableClanPoints - cost, "clan point") + " to spend and "
+				+ count(skips + quantity, "skip") + ".\n"
+				+ "Your total clan points stay the same.";
+		}
+	}
+
+	/** A purchase the member confirmed. */
+	@Value
+	static class SkipOrder
+	{
+		int quantity;
+		/** The price per skip they were shown. */
+		int price;
+	}
+
+	/** The slash command sells at most this many at a time, and so does the API. */
+	static final int MAX_SKIPS_PER_PURCHASE = 25;
+
 	@Value
 	static class Stat
 	{
@@ -117,6 +158,9 @@ class MemberOverview
 	/** Null when no task can be requested: no event, or a task in hand and no skip available. */
 	@With
 	TaskAction taskAction;
+	/** Null when no skips can be bought: none on sale, or too few clan points to spend for one. */
+	@With
+	SkipOffer skipOffer;
 
 	static MemberOverview of(MemberData data, Instant now, ZoneId zone)
 	{
@@ -141,7 +185,8 @@ class MemberOverview
 			announcements(data, now, zone),
 			recentPoints(data, now, zone),
 			leaderboard(data),
-			slayer == null ? null : taskAction(slayer, now));
+			slayer == null ? null : taskAction(slayer, now),
+			slayer == null ? null : skipOffer(slayer));
 	}
 
 	/** Why there is no slayer standing to show. */
@@ -172,6 +217,7 @@ class MemberOverview
 		return Stream.of(
 				slayer.getTask() == null ? "No task in hand." : null,
 				count(slayer.getTasksCompleted(), "task") + " completed, " + count(slayer.getSkips(), "skip"),
+				shopNote(slayer.getSkipShop()),
 				ends != null && event.isCompetition() ? event.getName() + " ends " + format(ends, now, zone) : null)
 			.filter(Objects::nonNull)
 			.collect(Collectors.toUnmodifiableList());
@@ -325,6 +371,53 @@ class MemberOverview
 				+ (slayer.getSkips() == 1 ? "your last skip." : "one of your " + slayer.getSkips() + " skips."), assigned);
 		}
 		return null;
+	}
+
+	/** What a skip costs and what the member has to spend; null when none are on sale. */
+	private static String shopNote(ApiSlayer.SkipShop shop)
+	{
+		return shop == null ? null
+			: QuantityFormatter.formatNumber(shop.getSpendableClanPoints()) + " clan points to spend, a skip costs " + shop.getPrice();
+	}
+
+	/** Offered while skips are on sale and the member has the clan points for one. The API still decides. */
+	private static SkipOffer skipOffer(ApiSlayer slayer)
+	{
+		var shop = slayer.getSkipShop();
+		if (shop == null)
+		{
+			return null;
+		}
+		// a price of 0 would divide by zero; the cap still holds
+		var most = shop.getPrice() <= 0 ? MAX_SKIPS_PER_PURCHASE : Math.min(MAX_SKIPS_PER_PURCHASE, shop.getSpendableClanPoints() / shop.getPrice());
+		return most < 1 ? null : new SkipOffer(shop.getPrice(), shop.getSpendableClanPoints(), slayer.getSkips(), most);
+	}
+
+	/** The message for a skip purchase: what was bought, or why nothing was. */
+	static String purchaseNotice(SkipPurchase purchase)
+	{
+		switch (purchase.getOutcome())
+		{
+			case BOUGHT:
+				return "Bought " + count(purchase.getQuantity(), "skip") + " for " + count(purchase.getCost(), "clan point") + ".";
+			case COMPETITION_ACTIVE:
+				return "A competition is running, and the Slayer Master sells no skips until it ends. Nothing was bought.";
+			case PRICE_CHANGED:
+				return "The skip price has changed" + (purchase.getPrice() == null ? "" : " to " + count(purchase.getPrice(), "clan point"))
+					+ ", so nothing was bought.";
+			case NOT_ENOUGH_POINTS:
+				return "Your clan points to spend changed and no longer cover the purchase. Nothing was bought.";
+			case NO_POINTS_RECORD:
+				return "You have no points record yet. Ask a mod to look into it.";
+			case REFUSED:
+				return "The clan API refused the purchase, so nothing was bought.";
+			case NO_EVENT:
+				return "No slayer event is running.";
+			case NOT_ALLOWED:
+				return "The Slayer Master only sells skips to clan members who hold a rank.";
+			default:
+				return "The clan API gave no answer, so the skips may or may not have been bought.";
+		}
 	}
 
 	/** The message for a task request that was refused or got no answer. */

@@ -5,6 +5,7 @@ import com.google.inject.Guice;
 import static com.sanguine.Fixtures.NOW;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
+import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.ClanData;
@@ -13,6 +14,7 @@ import com.sanguine.api.MemberData;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
 import com.sanguine.api.SyncFailure;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.awt.Container;
 import java.awt.event.MouseEvent;
@@ -118,6 +120,8 @@ public class PluginBehaviourTest
 	private Consumer<SyncFailure> onDownloadFailed;
 	private int taskRequests;
 	private Consumer<TaskRoll> onTaskAnswered;
+	private int purchaseRequests;
+	private Consumer<SkipPurchase> onPurchaseAnswered;
 	private final List<RosterUpload> uploads = new ArrayList<>();
 	private Runnable onUploaded;
 	private Consumer<SyncFailure> onUploadFailed;
@@ -156,6 +160,12 @@ public class PluginBehaviourTest
 			onTaskAnswered = call.getArgument(5);
 			return null;
 		}).when(apiClient).rollSlayerTask(any(), any(), any(), anyBoolean(), any(), any());
+		doAnswer(call ->
+		{
+			purchaseRequests++;
+			onPurchaseAnswered = call.getArgument(5);
+			return null;
+		}).when(apiClient).buySlayerSkips(any(), any(), any(), anyInt(), anyInt(), any());
 		doAnswer(call ->
 		{
 			uploads.add(call.getArgument(2));
@@ -1067,7 +1077,7 @@ public class PluginBehaviourTest
 		// an exception while drawing fails the test here; on the real event thread it would only be logged
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
 			panel.setModel(model);
 			// the member view comes first; the staff tabs are not in the panel until their view is chosen
 			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6"), titles(tabsOf(panel)));
@@ -1125,7 +1135,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
 			panel.setModel(model);
 			var tabs = tabsOf(panel);
 			assertEquals(Arrays.asList("Clan 1", "Points"), titles(tabs));
@@ -1177,7 +1187,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, plugin::toggleSection, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
 			panel.setModel(open);
 			assertNotNull(labelWith(panel, "Zulrah"));
 			panel.setModel(collapsed);
@@ -1466,6 +1476,104 @@ public class PluginBehaviourTest
 		assertFalse(plugin.buildModel().isTaskBusy());
 	}
 
+	/** Buys {@code quantity} skips at the price the panel shows, or at 3 when it offers none. */
+	private void buy(int quantity)
+	{
+		var overview = plugin.buildModel().getOverview();
+		var offer = overview == null ? null : overview.getSkipOffer();
+		plugin.buySkipsPressed(new MemberOverview.SkipOrder(quantity, offer == null ? 3 : offer.getPrice()));
+	}
+
+	/** The standing the API answers a purchase of two skips with: four skips and 34 clan points left to spend. */
+	private static SkipPurchase bought()
+	{
+		var after = Fixtures.with(Fixtures.slayer(null), "skips", 4, "skipShop", new ApiSlayer.SkipShop(3, 34));
+		return new SkipPurchase(SkipPurchase.Outcome.BOUGHT, after, 2, 6, null);
+	}
+
+	@Test
+	public void buyingSkipsSendsOneRequestAtTheShownPriceAndShowsTheStandingItIsAnsweredWith()
+	{
+		logInToSlayer(null);
+		assertEquals("Buy skips (3 clan points each)", plugin.buildModel().getOverview().getSkipOffer().label());
+
+		buy(2);
+		// a second press while the first is on its way, and a task request, which waits for it
+		buy(2);
+		press(false);
+
+		assertEquals(1, purchaseRequests);
+		assertEquals(0, taskRequests);
+		verify(apiClient).buySlayerSkips(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")),
+			eq("1"), eq(2), eq(3), any());
+		assertTrue(plugin.buildModel().isPurchaseBusy());
+		assertNull(plugin.buildModel().getOverview().getTaskAction());
+
+		onPurchaseAnswered.accept(bought());
+
+		var model = plugin.buildModel();
+		assertFalse(model.isPurchaseBusy());
+		assertEquals("Bought 2 skips for 6 clan points.", model.getTaskNotice());
+		assertTrue(model.getOverview().getSlayerNotes().contains("34 clan points to spend, a skip costs 3"));
+		assertEquals(34, model.getOverview().getSkipOffer().getSpendableClanPoints());
+	}
+
+	@Test
+	public void aPurchaseIsFollowedByADownloadThatKeepsItsNotice()
+	{
+		logInToSlayer(null);
+		buy(2);
+		onPurchaseAnswered.accept(bought());
+
+		after(Duration.ofMinutes(1));
+		assertEquals(2, downloads);
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(null)));
+		assertEquals("Bought 2 skips for 6 clan points.", plugin.buildModel().getTaskNotice());
+
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(null)));
+		assertNull(plugin.buildModel().getTaskNotice());
+	}
+
+	@Test
+	public void aRefusedPurchaseIsShownAndNothingIsOfferedAgainUntilTheNextDownload()
+	{
+		logInToSlayer(null);
+		buy(1);
+
+		onPurchaseAnswered.accept(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5));
+
+		var refused = plugin.buildModel();
+		assertEquals("The skip price has changed to 5 clan points, so nothing was bought.", refused.getTaskNotice());
+		assertNull(refused.getOverview().getSkipOffer());
+		buy(1);
+		assertEquals(1, purchaseRequests);
+	}
+
+	@Test
+	public void aTokenRejectedWhileBuyingDropsTheDataLikeAnyOtherRejection()
+	{
+		logInToSlayer(null);
+		buy(1);
+
+		onPurchaseAnswered.accept(SkipPurchase.of(SkipPurchase.Outcome.UNAUTHORIZED));
+
+		assertNull(plugin.buildModel().getOverview());
+		assertTrue(plugin.buildModel().getNotice().contains("rejected the token"));
+	}
+
+	@Test
+	public void noDownloadStartsWhileSkipsAreBeingBought()
+	{
+		logInToSlayer(null);
+		buy(1);
+
+		after(Duration.ofMinutes(30));
+		plugin.refreshPressed();
+
+		assertEquals(1, downloads);
+	}
+
 	@Test
 	public void aTokenThatBelongsToNoMemberIsOfferedNoTaskAndAsksForNone()
 	{
@@ -1545,7 +1653,7 @@ public class PluginBehaviourTest
 		// a lookup shows the rank of the account looked up, here the alt
 		assertEquals(altIcon, model.getLookupRankIcon());
 		assertEquals("Rank: Sage", model.getLookup().getDetails().get(0));
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager).setModel(model));
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertEquals("Main One", plugin.buildModel().getAccountName());

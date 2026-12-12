@@ -7,6 +7,7 @@ import com.sanguine.api.MemberData;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
 import com.sanguine.api.SyncFailure;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.awt.image.BufferedImage;
 import java.time.Clock;
@@ -145,11 +146,14 @@ public class SanguineClanPlugin extends Plugin
 	private boolean syncWanted;
 
 	private boolean rollInFlight;
+	private boolean purchaseInFlight;
 	// why the last task request got no task
 	private String taskNotice;
 	// set when a task request got no task: the data is stale, so no task is offered until
 	// the next download, which does not wait for the interval
 	private boolean taskHeld;
+	// set when skips were bought: the download that follows shows the rest of what changed, and the notice stays through it
+	private boolean purchaseShown;
 
 	// set by compareRoster(); the roster is null when it cannot be compared, and rosterNote says why
 	private List<RosterMember> roster;
@@ -198,6 +202,7 @@ public class SanguineClanPlugin extends Plugin
 			() -> clientThread.invokeLater(this::refreshPressed),
 			name -> clientThread.invokeLater(() -> lookUp(name)),
 			action -> clientThread.invokeLater(() -> taskPressed(action)),
+			order -> clientThread.invokeLater(() -> buySkipsPressed(order)),
 			title -> clientThread.invokeLater(() -> toggleSection(title)),
 			spriteManager);
 		navigationButton = NavigationButton.builder()
@@ -416,8 +421,8 @@ public class SanguineClanPlugin extends Plugin
 	private void startSync()
 	{
 		var credentials = credentials();
-		// not during a task request: the download could return first and show the old task
-		if (syncInFlight || rollInFlight || settingsProblem() != null || credentials == null)
+		// not during a task request or a purchase: the download could return first and show the old standing
+		if (syncInFlight || rollInFlight || purchaseInFlight || settingsProblem() != null || credentials == null)
 		{
 			return;
 		}
@@ -445,11 +450,12 @@ public class SanguineClanPlugin extends Plugin
 			consecutiveFailures = 0;
 			lastSync = clock.instant();
 			// a refusal stays visible through the download it triggered and is cleared by the next
-			if (!taskHeld)
+			if (!taskHeld && !purchaseShown)
 			{
 				taskNotice = null;
 			}
 			taskHeld = false;
+			purchaseShown = false;
 			memberData = data.keeping(memberData);
 			directory = new ClanDirectory(memberData.getRecords());
 			log.debug("Clan data downloaded, {} the staff records", isStaff() ? "with" : "without");
@@ -489,7 +495,7 @@ public class SanguineClanPlugin extends Plugin
 		forgetOtherAccount();
 		var credentials = credentials();
 		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
-		if (!rollInFlight && taskOffered() && discordId != null)
+		if (!rollInFlight && !purchaseInFlight && taskOffered() && discordId != null)
 		{
 			rollInFlight = true;
 			taskNotice = null;
@@ -526,6 +532,55 @@ public class SanguineClanPlugin extends Plugin
 		refresh();
 	}
 
+	/** Asks the API to buy skips: one request per confirmed purchase, never on its own. */
+	void buySkipsPressed(MemberOverview.SkipOrder order)
+	{
+		forgetOtherAccount();
+		var credentials = credentials();
+		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
+		if (!rollInFlight && !purchaseInFlight && taskOffered() && discordId != null)
+		{
+			purchaseInFlight = true;
+			taskNotice = null;
+			var sent = generation;
+			apiClient.buySlayerSkips(apiUrl(), credentials, discordId, order.getQuantity(), order.getPrice(),
+				purchase -> clientThread.invoke(() -> skipsBought(sent, purchase)));
+		}
+		publish();
+	}
+
+	private void skipsBought(int sent, SkipPurchase purchase)
+	{
+		if (sent != generation)
+		{
+			return;
+		}
+		purchaseInFlight = false;
+		if (purchase.getOutcome() == SkipPurchase.Outcome.UNAUTHORIZED)
+		{
+			lastFailure = SyncFailure.UNAUTHORIZED;
+			dropRejectedData();
+		}
+		else
+		{
+			if (purchase.getOutcome() == SkipPurchase.Outcome.BOUGHT)
+			{
+				// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
+				memberData = memberData.withSlayer(purchase.getSlayer());
+				purchaseShown = true;
+				syncWanted = true;
+				log.debug("Slayer skips bought");
+			}
+			else
+			{
+				// what was downloaded offered a purchase the API would not make: download again before offering another
+				taskHeld = true;
+			}
+			taskNotice = MemberOverview.purchaseNotice(purchase);
+		}
+		refresh();
+	}
+
 	/** Whether the task button is offered: logged in, with a usable token, and the data not known to be stale. */
 	private boolean taskOffered()
 	{
@@ -555,8 +610,10 @@ public class SanguineClanPlugin extends Plugin
 		syncInFlight = false;
 		syncWanted = false;
 		rollInFlight = false;
+		purchaseInFlight = false;
 		taskNotice = null;
 		taskHeld = false;
+		purchaseShown = false;
 		uploadInFlight = false;
 		lookupQuery = null;
 		awaitedTask = null;
@@ -864,8 +921,11 @@ public class SanguineClanPlugin extends Plugin
 				.pointsRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getRank())))
 				.nextRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getNext())))
 				// the button stays during a request, to show that one is in flight
-				.overview(rollInFlight || taskOffered() ? overview : overview.withTaskAction(null))
+				.overview(overview
+					.withTaskAction(rollInFlight || (taskOffered() && !purchaseInFlight) ? overview.getTaskAction() : null)
+					.withSkipOffer(purchaseInFlight || (taskOffered() && !rollInFlight) ? overview.getSkipOffer() : null))
 				.taskBusy(rollInFlight)
+				.purchaseBusy(purchaseInFlight)
 				.taskNotice(taskNotice);
 		}
 		if (!isStaff())

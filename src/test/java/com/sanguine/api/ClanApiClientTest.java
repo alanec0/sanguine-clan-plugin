@@ -613,6 +613,86 @@ public class ClanApiClientTest
 		}
 	}
 
+	/** What came of asking to buy two skips at 3 clan points each for member 2. */
+	private SkipPurchase buy(HttpUrl baseUrl) throws Exception
+	{
+		var result = new CompletableFuture<SkipPurchase>();
+		client.buySlayerSkips(baseUrl, CREDENTIALS, "2", 2, 3, result::complete);
+		return result.get(10, TimeUnit.SECONDS);
+	}
+
+	private static final String BOUGHT = "{\"bought\":{\"quantity\":2,\"cost\":6},"
+		+ "\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":false,\"endsAt\":null},"
+		+ "\"task\":null,\"tasksCompleted\":4,\"skips\":4,\"skipShop\":{\"price\":3,\"spendableClanPoints\":34}}";
+
+	@Test
+	public void skipsAreBoughtInOnePostAtTheAgreedPriceAndAnsweredWithTheStandingAfterIt() throws Exception
+	{
+		server.enqueue(json(BOUGHT).setResponseCode(201));
+
+		var bought = buy(server.url("/"));
+
+		assertEquals(SkipPurchase.Outcome.BOUGHT, bought.getOutcome());
+		assertEquals(2, bought.getQuantity());
+		assertEquals(6, bought.getCost());
+		assertEquals(4, bought.getSlayer().getSkips());
+		assertEquals(new ApiSlayer.SkipShop(3, 34), bought.getSlayer().getSkipShop());
+		var request = server.takeRequest();
+		assertEquals("POST", request.getMethod());
+		assertEquals("/members/2/slayer/skip-purchases", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertEquals("Main One", request.getHeader("X-Account-Name"));
+		assertEquals("{\"quantity\":2,\"price\":3}", request.getBody().readUtf8());
+	}
+
+	@Test
+	public void aPurchaseTheRulesRefuseCarriesTheReason() throws Exception
+	{
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"COMPETITION_ACTIVE\"}").setResponseCode(409));
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"PRICE_CHANGED\",\"price\":5}").setResponseCode(409));
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"NOT_ENOUGH_POINTS\",\"spendableClanPoints\":2,\"cost\":6}").setResponseCode(409));
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"NO_POINTS_RECORD\"}").setResponseCode(409));
+		server.enqueue(json("{\"reason\":\"SOMETHING_NEW\"}").setResponseCode(409));
+		server.enqueue(new MockResponse().setResponseCode(401));
+		server.enqueue(json("{}").setResponseCode(403));
+		server.enqueue(json("{}").setResponseCode(404));
+
+		assertEquals(SkipPurchase.of(SkipPurchase.Outcome.COMPETITION_ACTIVE), buy(server.url("/")));
+		assertEquals(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5), buy(server.url("/")));
+		assertEquals(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null), buy(server.url("/")));
+		assertEquals(SkipPurchase.of(SkipPurchase.Outcome.NO_POINTS_RECORD), buy(server.url("/")));
+		assertEquals(SkipPurchase.Outcome.REFUSED, buy(server.url("/")).getOutcome());
+		assertEquals(SkipPurchase.Outcome.UNAUTHORIZED, buy(server.url("/")).getOutcome());
+		assertEquals(SkipPurchase.Outcome.NOT_ALLOWED, buy(server.url("/")).getOutcome());
+		assertEquals(SkipPurchase.Outcome.NO_EVENT, buy(server.url("/")).getOutcome());
+	}
+
+	@Test
+	public void aPurchaseAnswerThatCannotBeReadLeavesItUnknownWhetherSkipsWereBought() throws Exception
+	{
+		for (var answer : Arrays.asList(
+			new MockResponse().setResponseCode(500),
+			json("<html>gateway page</html>").setResponseCode(201),
+			json("{}").setResponseCode(201),
+			json(BOUGHT.replace("\"bought\":{\"quantity\":2,\"cost\":6},", "")).setResponseCode(201),
+			json("[]").setResponseCode(409)))
+		{
+			server.enqueue(answer);
+
+			assertEquals(answer.getStatus(), SkipPurchase.Outcome.UNKNOWN, buy(server.url("/")).getOutcome());
+		}
+	}
+
+	@Test
+	public void aPurchaseThatGotNoAnswerIsNotSentASecondTime() throws Exception
+	{
+		server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
+		server.enqueue(json(BOUGHT).setResponseCode(201));
+
+		assertEquals(SkipPurchase.Outcome.UNKNOWN, buy(server.url("/")).getOutcome());
+		assertEquals(1, server.getRequestCount());
+	}
+
 	@Test
 	public void aRequestForATaskThatGotNoAnswerIsNotSentASecondTime() throws Exception
 	{

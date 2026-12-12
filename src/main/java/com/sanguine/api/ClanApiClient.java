@@ -53,6 +53,15 @@ public class ClanApiClient
 		String replacing;
 	}
 
+	/** The body of POST /members/{id}/slayer/skip-purchases. */
+	@Value
+	private static class SkipPurchaseRequest
+	{
+		int quantity;
+		/** The price per skip the member agreed to, so the API charges no other. */
+		int price;
+	}
+
 	@Inject
 	ClanApiClient(OkHttpClient httpClient, Gson gson)
 	{
@@ -242,6 +251,94 @@ public class ClanApiClient
 			log.debug("Clan API response for a slayer task could not be read", e);
 			return TaskRoll.of(TaskRoll.Outcome.UNKNOWN);
 		}
+	}
+
+	/**
+	 * Buys the token's owner task skips with their spendable clan points. Sent at most once,
+	 * because a repeated request could buy them twice.
+	 *
+	 * @param price the price per skip the member was shown and agreed to; the API refuses any other
+	 */
+	public void buySlayerSkips(HttpUrl baseUrl, Credentials credentials, String discordId, int quantity, int price,
+		Consumer<SkipPurchase> onDone)
+	{
+		var request = request(baseUrl, credentials, "members/" + discordId + "/slayer/skip-purchases")
+			.post(RequestBody.create(JSON, gson.toJson(new SkipPurchaseRequest(quantity, price))))
+			.build();
+		onceOnlyClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan API request to buy slayer skips failed", e);
+				onDone.accept(SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN));
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				onDone.accept(purchaseOf(response));
+			}
+		});
+	}
+
+	private SkipPurchase purchaseOf(Response response)
+	{
+		try (var r = response)
+		{
+			switch (r.code())
+			{
+				case 201:
+				{
+					var body = gson.fromJson(r.body().charStream(), JsonObject.class);
+					var slayer = body == null ? null : gson.fromJson(body, ApiSlayer.class);
+					var bought = body == null || !body.has("bought") || !body.get("bought").isJsonObject() ? null : body.getAsJsonObject("bought");
+					var quantity = whole(bought, "quantity");
+					var cost = whole(bought, "cost");
+					// a 201 always carries what was bought and the standing after it
+					return slayer == null || !complete(slayer) || quantity == null || cost == null
+						? SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN)
+						: new SkipPurchase(SkipPurchase.Outcome.BOUGHT, slayer, quantity, cost, null);
+				}
+				case 401:
+					return SkipPurchase.of(SkipPurchase.Outcome.UNAUTHORIZED);
+				case 403:
+					return SkipPurchase.of(SkipPurchase.Outcome.NOT_ALLOWED);
+				case 404:
+					return SkipPurchase.of(SkipPurchase.Outcome.NO_EVENT);
+				case 409:
+				{
+					var refusal = gson.fromJson(r.body().charStream(), JsonObject.class);
+					var outcome = Stream.of(SkipPurchase.Outcome.COMPETITION_ACTIVE, SkipPurchase.Outcome.PRICE_CHANGED,
+							SkipPurchase.Outcome.NOT_ENOUGH_POINTS, SkipPurchase.Outcome.NO_POINTS_RECORD)
+						.filter(known -> known.name().equals(text(refusal, "reason")))
+						.findFirst()
+						.orElse(SkipPurchase.Outcome.REFUSED);
+					var cost = whole(refusal, "cost");
+					return new SkipPurchase(outcome, null, 0, cost == null ? 0 : cost, whole(refusal, "price"));
+				}
+				default:
+					log.debug("Clan API returned HTTP {} for a skip purchase", r.code());
+					return SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN);
+			}
+		}
+		catch (JsonParseException | IllegalStateException | ClassCastException e)
+		{
+			log.debug("Clan API response for a skip purchase could not be read", e);
+			return SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN);
+		}
+	}
+
+	/** The whole number at {@code field}; null when there is none. */
+	private static Integer whole(JsonObject body, String field)
+	{
+		var value = body == null ? null : body.get(field);
+		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
+		{
+			return null;
+		}
+		var number = value.getAsDouble();
+		return number == Math.rint(number) ? (int) number : null;
 	}
 
 	/** The outcome named by the {@code reason} of a 409. */
