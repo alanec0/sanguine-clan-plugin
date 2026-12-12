@@ -251,18 +251,45 @@ public class MemberOverviewTest
 		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task from 16:00"),
 			waiting.getSlayerTask().getDetails());
 		assertEquals("A free new task is available", free.getSlayerTask().getDetails().get(1));
-		assertEquals(Collections.singletonList("4 tasks completed, 2 skips"), waiting.getSlayerNotes());
+		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend, a skip costs 3"), waiting.getSlayerNotes());
 	}
 
 	@Test
 	public void withoutATaskTheOverviewOffersOneAndSaysWhenACompetitionEnds()
 	{
-		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1));
+		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1, null));
 
 		assertNull(overview.getSlayerTask());
 		assertEquals(Arrays.asList("No task in hand.", "1 task completed, 1 skip", "Winter Slayer ends 14 Dec 12:00"), overview.getSlayerNotes());
 		// there is no task to lose, so nothing to ask before it is sent
 		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null), overview.getTaskAction());
+		// a competition sells no skips, and the button says so
+		assertFalse(overview.getSkipOffer().isAvailable());
+		assertEquals("No skips sold in competitions", overview.getSkipOffer().label());
+	}
+
+	@Test
+	public void skipsAreOfferedUpToWhatTheSpendableClanPointsCoverAndTheQuestionSaysWhatTheyLeave()
+	{
+		var offer = overview(Fixtures.slayer(null)).getSkipOffer();
+
+		assertEquals(new MemberOverview.SkipOffer(3, 40, 2, 13, null), offer);
+		assertEquals("Buy skips (3 clan points each)", offer.label());
+		assertEquals("Buy 2 task skips for 6 clan points?\n"
+			+ "You have 40 clan points to spend and 2 skips. After this you would have 34 clan points to spend and 4 skips.\n"
+			+ "Your total clan points stay the same.", offer.confirmation(2));
+	}
+
+	@Test
+	public void withTooFewClanPointsToSpendTheButtonSaysWhatASkipCostsAndNoMoreAreSoldAtOnceThanTheCommandSells()
+	{
+		var poor = with(Fixtures.slayer(null), "skipShop", new ApiSlayer.SkipShop(3, 2));
+		var rich = with(Fixtures.slayer(null), "skipShop", new ApiSlayer.SkipShop(3, 4000));
+
+		assertFalse(overview(poor).getSkipOffer().isAvailable());
+		assertEquals("Buy skips: need 3 clan points", overview(poor).getSkipOffer().label());
+		assertEquals(Arrays.asList("No task in hand.", "4 tasks completed, 2 skips", "2 clan points to spend, a skip costs 3"), overview(poor).getSlayerNotes());
+		assertEquals(25, overview(rich).getSkipOffer().getMost());
 	}
 
 	/**

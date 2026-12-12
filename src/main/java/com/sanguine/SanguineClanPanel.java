@@ -21,6 +21,8 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicHTML;
@@ -69,6 +71,7 @@ class SanguineClanPanel extends PluginPanel
 	private final MaterialTab ranksTab;
 	private final MaterialTab rosterTab;
 	private final Consumer<MemberOverview.TaskAction> onTask;
+	private final Consumer<MemberOverview.SkipOrder> onBuySkips;
 	private final Consumer<String> onCollapse;
 	private final SpriteManager spriteManager;
 
@@ -78,12 +81,14 @@ class SanguineClanPanel extends PluginPanel
 	/**
 	 * @param onLookup receives the name entered in the lookup field; empty when it is cleared
 	 * @param onTask receives the task action once the member has pressed and confirmed it
+	 * @param onBuySkips receives a skip purchase once the member has chosen how many and confirmed it
 	 * @param onCollapse receives the title of a section of the member view whose header was clicked
 	 */
-	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask, Consumer<String> onCollapse,
-		SpriteManager spriteManager)
+	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask,
+		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, SpriteManager spriteManager)
 	{
 		this.onTask = onTask;
+		this.onBuySkips = onBuySkips;
 		this.onCollapse = onCollapse;
 		this.spriteManager = spriteManager;
 		setLayout(new BorderLayout(0, 8));
@@ -274,6 +279,10 @@ class SanguineClanPanel extends PluginPanel
 			if (overview.getTaskAction() != null)
 			{
 				slayer.add(taskButton(overview.getTaskAction(), model.isTaskBusy()));
+			}
+			if (overview.getSkipOffer() != null)
+			{
+				slayer.add(skipButton(overview.getSkipOffer(), model.isPurchaseBusy()));
 			}
 			clan.add(slayer);
 		}
@@ -601,6 +610,39 @@ class SanguineClanPanel extends PluginPanel
 			}
 		});
 		return button;
+	}
+
+	/** Asks how many to buy, showing what that costs and leaves, before anything is sent. */
+	private JButton skipButton(MemberOverview.SkipOffer offer, boolean busy)
+	{
+		var button = new JButton(busy ? "Buying from the Slayer Master..." : offer.label());
+		button.setFocusable(false);
+		button.setEnabled(!busy && offer.isAvailable());
+		button.setToolTipText(offer.isAvailable() || busy
+			? "Spends clan points on task skips through the clan API, as /slayer buy-skip does"
+			: offer.getUnavailable() + ". Skips are bought with the clan points you have to spend; your total clan points never go down.");
+		button.addActionListener(e ->
+		{
+			var quantity = new JSpinner(new SpinnerNumberModel(1, 1, offer.getMost(), 1));
+			var message = new JLabel(confirmationHtml(offer.confirmation(1)));
+			quantity.addChangeListener(change -> message.setText(confirmationHtml(offer.confirmation((Integer) quantity.getValue()))));
+			var choice = new JPanel(new BorderLayout(6, 0));
+			choice.add(new JLabel("Skips to buy (up to " + offer.getMost() + "):"), BorderLayout.WEST);
+			choice.add(quantity, BorderLayout.CENTER);
+			if (JOptionPane.showConfirmDialog(this, new Object[]{choice, message}, "Buy task skips",
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION)
+			{
+				// the price the member was shown, even if the panel has redrawn since
+				onBuySkips.accept(new MemberOverview.SkipOrder((Integer) quantity.getValue(), offer.getPrice()));
+			}
+		});
+		return button;
+	}
+
+	/** The lines of a confirmation, wrapped to a readable width. */
+	private static String confirmationHtml(String text)
+	{
+		return "<html><div style='width: 220px'>" + text.replace("\n", "<br>") + "</div></html>";
 	}
 
 	/** Each value above its label, side by side. */

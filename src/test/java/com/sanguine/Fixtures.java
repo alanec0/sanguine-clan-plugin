@@ -128,7 +128,7 @@ final class Fixtures
 	/** The standing event, four tasks done and two skips in hand. */
 	static ApiSlayer slayer(ApiTask task)
 	{
-		return new ApiSlayer(new ApiSlayer.Event("Sanguine Slayer", false, null), task, 4, 2);
+		return new ApiSlayer(new ApiSlayer.Event("Sanguine Slayer", false, null), task, 4, 2, new ApiSlayer.SkipShop(3, 40));
 	}
 
 	/** @param discordId null for a token that belongs to no member */

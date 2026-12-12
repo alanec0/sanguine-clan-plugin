@@ -26,7 +26,8 @@ class PanelModel
 	/** Null before the first download. */
 	MemberOverview overview;
 	boolean taskBusy;
-	/** Why the last slayer task request got no task; null otherwise. */
+	boolean purchaseBusy;
+	/** Why the last slayer task request got no task, or how the last skip purchase went; null otherwise. */
 	String taskNotice;
 	/** The titles of the member view's collapsed sections. */
 	@Builder.Default
