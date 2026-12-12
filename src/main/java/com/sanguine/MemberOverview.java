@@ -75,6 +75,20 @@ class MemberOverview
 		String confirmation;
 		/** {@code assignedAt} of the task in hand, sent so the API replaces only that task; null with none. */
 		String replacing;
+		/** Why it cannot be pressed right now, shown on the disabled button; null when it can. */
+		@With
+		String unavailable;
+
+		boolean isAvailable()
+		{
+			return unavailable == null;
+		}
+
+		/** What the button says: the action, with the reason it is disabled when it is. */
+		String shownLabel()
+		{
+			return isAvailable() ? label : label + " (" + unavailable + ")";
+		}
 	}
 
 	/** The button that buys task skips with clan points. */
@@ -168,7 +182,7 @@ class MemberOverview
 	List<Post> recentPoints;
 	/** The top of the all-time points board under the member's own place on it; null for a member with no points on record. */
 	Post leaderboard;
-	/** Null when no task can be requested: no event, or a task in hand and no skip available. */
+	/** Null with no slayer standing; otherwise shown, and disabled with the reason when no task can be requested. */
 	@With
 	TaskAction taskAction;
 	/** Null with no slayer standing; otherwise shown, and disabled with the reason when no skip can be bought. */
@@ -365,25 +379,25 @@ class MemberOverview
 		var inHand = slayer.getTask();
 		if (inHand == null)
 		{
-			return new TaskAction(false, "Get a task", null, null);
+			return new TaskAction(false, "Get a task", null, null, null);
 		}
 		var boss = inHand.getBoss();
 		var assigned = inHand.getAssignedAt();
 		var free = instant(inHand.getFreeNewTaskAt());
 		if (free != null && !free.isAfter(now))
 		{
-			return new TaskAction(false, "Get a new task", "Give up " + boss + " for a new task? Your free new task is available, so this costs no skip.", assigned);
+			return new TaskAction(false, "Get a new task", "Give up " + boss + " for a new task? Your free new task is available, so this costs no skip.", assigned, null);
 		}
 		if (inHand.isSkipIsFree())
 		{
-			return new TaskAction(true, "Skip task (free)", "Skip " + boss + " for a different task? Skipping this one costs no skip.", assigned);
+			return new TaskAction(true, "Skip task (free)", "Skip " + boss + " for a different task? Skipping this one costs no skip.", assigned, null);
 		}
 		if (slayer.getSkips() > 0)
 		{
 			return new TaskAction(true, "Skip task", "Skip " + boss + " for a different task? This spends "
-				+ (slayer.getSkips() == 1 ? "your last skip." : "one of your " + slayer.getSkips() + " skips."), assigned);
+				+ (slayer.getSkips() == 1 ? "your last skip." : "one of your " + slayer.getSkips() + " skips."), assigned, null);
 		}
-		return null;
+		return new TaskAction(true, "Skip task", null, assigned, "no skips left");
 	}
 
 	/** What a skip costs and what the member has to spend; null when none are on sale. */

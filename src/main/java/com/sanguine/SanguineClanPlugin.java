@@ -495,7 +495,7 @@ public class SanguineClanPlugin extends Plugin
 		forgetOtherAccount();
 		var credentials = credentials();
 		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
-		if (!rollInFlight && !purchaseInFlight && taskOffered() && discordId != null)
+		if (action.isAvailable() && !rollInFlight && !purchaseInFlight && taskOffered() && discordId != null)
 		{
 			rollInFlight = true;
 			taskNotice = null;
@@ -581,6 +581,31 @@ public class SanguineClanPlugin extends Plugin
 		refresh();
 	}
 
+	/** Why neither slayer button can send a request right now; null when they can. */
+	private String slayerBlocked()
+	{
+		if (taskOffered())
+		{
+			return null;
+		}
+		if (credentials() == null)
+		{
+			return "log in first";
+		}
+		return settingsProblem() != null ? "see above" : "updating...";
+	}
+
+	/** The task button as the panel shows it: disabled, with the reason, while no request can be sent. */
+	private MemberOverview.TaskAction taskAction(MemberOverview.TaskAction action)
+	{
+		if (action == null || rollInFlight || !action.isAvailable())
+		{
+			return action;
+		}
+		var blocked = purchaseInFlight ? "buying skips..." : slayerBlocked();
+		return blocked == null ? action : action.withUnavailable(blocked);
+	}
+
 	/** The skip button as the panel shows it: disabled, with the reason, while no purchase can be sent. */
 	private MemberOverview.SkipOffer skipOffer(MemberOverview.SkipOffer offer)
 	{
@@ -588,19 +613,8 @@ public class SanguineClanPlugin extends Plugin
 		{
 			return offer;
 		}
-		if (rollInFlight)
-		{
-			return offer.withUnavailable("Buy skips (getting a task...)");
-		}
-		if (taskOffered())
-		{
-			return offer;
-		}
-		if (credentials() == null)
-		{
-			return offer.withUnavailable("Buy skips (log in first)");
-		}
-		return offer.withUnavailable(settingsProblem() != null ? "Buy skips (see above)" : "Buy skips (updating...)");
+		var blocked = rollInFlight ? "getting a task..." : slayerBlocked();
+		return blocked == null ? offer : offer.withUnavailable("Buy skips (" + blocked + ")");
 	}
 
 	/** Whether the task button is offered: logged in, with a usable token, and the data not known to be stale. */
@@ -944,7 +958,7 @@ public class SanguineClanPlugin extends Plugin
 				.nextRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getNext())))
 				// the button stays during a request, to show that one is in flight
 				.overview(overview
-					.withTaskAction(rollInFlight || (taskOffered() && !purchaseInFlight) ? overview.getTaskAction() : null)
+					.withTaskAction(taskAction(overview.getTaskAction()))
 					.withSkipOffer(skipOffer(overview.getSkipOffer())))
 				.taskBusy(rollInFlight)
 				.purchaseBusy(purchaseInFlight)

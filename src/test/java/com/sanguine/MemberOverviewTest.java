@@ -262,7 +262,7 @@ public class MemberOverviewTest
 		assertNull(overview.getSlayerTask());
 		assertEquals(Arrays.asList("No task in hand.", "1 task completed, 1 skip", "Winter Slayer ends 14 Dec 12:00"), overview.getSlayerNotes());
 		// there is no task to lose, so nothing to ask before it is sent
-		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null), overview.getTaskAction());
+		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null, null), overview.getTaskAction());
 		// a competition sells no skips, and the button says so
 		assertFalse(overview.getSkipOffer().isAvailable());
 		assertEquals("No skips sold in competitions", overview.getSkipOffer().label());
@@ -318,13 +318,15 @@ public class MemberOverviewTest
 	}
 
 	@Test
-	public void withoutASkipThereIsNothingToAskForUnlessSkippingTheTaskIsFree()
+	public void withoutASkipTheButtonSaysSoUnlessSkippingTheTaskIsFree()
 	{
 		var gated = onZulrah(0, "skipIsFree", true);
 
-		assertNull(overview(onZulrah(0)).getTaskAction());
+		// shown, disabled, with the reason
+		assertEquals("Skip task (no skips left)", overview(onZulrah(0)).getTaskAction().shownLabel());
+		assertFalse(overview(onZulrah(0)).getTaskAction().isAvailable());
 		assertEquals(new MemberOverview.TaskAction(true, "Skip task (free)", "Skip Zulrah for a different task? Skipping this one costs no skip.",
-			"2026-12-07T08:00:00.000Z"),
+			"2026-12-07T08:00:00.000Z", null),
 			overview(gated).getTaskAction());
 	}
 

@@ -591,10 +591,10 @@ class SanguineClanPanel extends PluginPanel
 	/** Asks for confirmation first when the action gives up a task. */
 	private JButton taskButton(MemberOverview.TaskAction action, boolean busy)
 	{
-		var button = new JButton(busy ? "Asking the Slayer Master..." : action.getLabel());
+		var button = new JButton(busy ? "Asking the Slayer Master..." : action.shownLabel());
 		button.setFocusable(false);
-		button.setEnabled(!busy);
-		if (!busy)
+		button.setEnabled(!busy && action.isAvailable());
+		if (!busy && action.isAvailable())
 		{
 			button.setBackground(DIM_SANGUINE_RED);
 			button.setForeground(Color.WHITE);

@@ -1295,7 +1295,7 @@ public class PluginBehaviourTest
 	{
 		var overview = plugin.buildModel().getOverview();
 		var shown = overview == null ? null : overview.getTaskAction();
-		plugin.taskPressed(shown != null ? shown : new MemberOverview.TaskAction(skip, "Get a task", null, null));
+		plugin.taskPressed(shown != null ? shown : new MemberOverview.TaskAction(skip, "Get a task", null, null, null));
 	}
 
 	/** Logged in, in the standing event with two skips: no task in hand, or one that is not free to replace yet. */
@@ -1358,7 +1358,7 @@ public class PluginBehaviourTest
 		var refused = plugin.buildModel();
 		assertEquals("You still have a task. A new task is free from 16:00.", refused.getTaskNotice());
 		// what was downloaded said there was no task, and it was wrong
-		assertNull(refused.getOverview().getTaskAction());
+		assertFalse(refused.getOverview().getTaskAction().isAvailable());
 		press(false);
 		assertEquals(1, taskRequests);
 
@@ -1398,7 +1398,7 @@ public class PluginBehaviourTest
 		onTaskAnswered.accept(TaskRoll.of(TaskRoll.Outcome.UNKNOWN));
 
 		assertTrue(plugin.buildModel().getTaskNotice().contains("may or may not have changed"));
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertFalse(plugin.buildModel().getOverview().getTaskAction().isAvailable());
 		press(true);
 		assertEquals(1, taskRequests);
 	}
@@ -1426,19 +1426,19 @@ public class PluginBehaviourTest
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertNotNull(plugin.buildModel().getOverview());
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertEquals("Get a task (log in first)", plugin.buildModel().getOverview().getTaskAction().shownLabel());
 		press(false);
 
 		logIn();
 		when(config.apiToken()).thenReturn("");
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertFalse(plugin.buildModel().getOverview().getTaskAction().isAvailable());
 		press(false);
 
 		when(config.apiToken()).thenReturn("secret-token");
 		after(Duration.ofMinutes(30));
 		// the download now on its way could be answered with the task as it was before
 		assertEquals(2, downloads);
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertFalse(plugin.buildModel().getOverview().getTaskAction().isAvailable());
 		press(false);
 
 		assertEquals(0, taskRequests);
@@ -1507,7 +1507,7 @@ public class PluginBehaviourTest
 		verify(apiClient).buySlayerSkips(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")),
 			eq("1"), eq(2), eq(3), any());
 		assertTrue(plugin.buildModel().isPurchaseBusy());
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertEquals("Get a task (buying skips...)", plugin.buildModel().getOverview().getTaskAction().shownLabel());
 		assertTrue(plugin.buildModel().getOverview().getSkipOffer().isAvailable());
 
 		onPurchaseAnswered.accept(bought());
