@@ -380,7 +380,7 @@ public class PluginBehaviourTest
 
 		after(Duration.ofSeconds(59));
 		assertEquals(1, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("Could not reach"));
+		assertTrue(plugin.buildModel().getNotice().contains("Couldn't reach"));
 
 		after(Duration.ofSeconds(1));
 		assertEquals(2, downloads);
@@ -394,7 +394,7 @@ public class PluginBehaviourTest
 
 		after(Duration.ofHours(5));
 		assertEquals(1, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("rejected the token"));
+		assertTrue(plugin.buildModel().getNotice().contains("Token rejected"));
 
 		changeSetting("apiToken");
 		assertEquals(2, downloads);
@@ -413,7 +413,7 @@ public class PluginBehaviourTest
 		assertFalse(model.isStaff());
 		assertNull(model.getDataLine());
 		assertNull(model.getOverview());
-		assertTrue(model.getNotice().contains("rejected the token"));
+		assertTrue(model.getNotice().contains("Token rejected"));
 	}
 
 	@Test
@@ -447,7 +447,7 @@ public class PluginBehaviourTest
 		onDownloadFailed.accept(SyncFailure.FORBIDDEN);
 
 		assertTrue(plugin.buildModel().isStaff());
-		assertTrue(plugin.buildModel().getNotice().contains("returned an error"));
+		assertTrue(plugin.buildModel().getNotice().contains("Clan API error"));
 		// and it is asked for again, as a rejected token is not
 		after(Duration.ofMinutes(1));
 		assertEquals(3, downloads);
@@ -496,7 +496,7 @@ public class PluginBehaviourTest
 		logIn();
 
 		assertEquals(2, downloads);
-		assertFalse(String.valueOf(plugin.buildModel().getNotice()).contains("rejected the token"));
+		assertFalse(String.valueOf(plugin.buildModel().getNotice()).contains("Token rejected"));
 	}
 
 	@Test
@@ -562,7 +562,7 @@ public class PluginBehaviourTest
 			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null));
 
 		var model = plugin.buildModel();
-		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("could not be loaded"));
+		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("Couldn't load"));
 		assertTrue(model.getRoster().isUnchecked());
 
 		// and once the API says there is none, that is what is shown
@@ -595,7 +595,7 @@ public class PluginBehaviourTest
 		// the API wants to know which account the token is used from
 		plugin.refreshPressed();
 		assertEquals(0, downloads);
-		assertEquals("Log in to the game to download from the clan API.", plugin.buildModel().getNotice());
+		assertEquals("Log in to load clan data.", plugin.buildModel().getNotice());
 
 		logIn();
 		plugin.refreshPressed();
@@ -606,7 +606,7 @@ public class PluginBehaviourTest
 		plugin.refreshPressed();
 		// pressing too soon changes nothing, least of all the reason nothing is being downloaded
 		assertEquals(1, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("rejected the token"));
+		assertTrue(plugin.buildModel().getNotice().contains("Token rejected"));
 
 		now = now.plus(Duration.ofMinutes(1));
 		plugin.refreshPressed();
@@ -1356,7 +1356,7 @@ public class PluginBehaviourTest
 		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z"));
 
 		var refused = plugin.buildModel();
-		assertEquals("You still have a task. A new task is free from 16:00.", refused.getTaskNotice());
+		assertEquals("You still have a task. Free new task from 16:00.", refused.getTaskNotice());
 		// what was downloaded said there was no task, and it was wrong
 		assertFalse(refused.getOverview().getTaskAction().isAvailable());
 		press(false);
@@ -1413,7 +1413,7 @@ public class PluginBehaviourTest
 
 		var model = plugin.buildModel();
 		assertNull(model.getOverview());
-		assertTrue(model.getNotice().contains("rejected the token"));
+		assertTrue(model.getNotice().contains("Token rejected"));
 		after(Duration.ofHours(5));
 		assertEquals(1, downloads);
 	}
@@ -1578,7 +1578,7 @@ public class PluginBehaviourTest
 		onPurchaseAnswered.accept(SkipPurchase.of(SkipPurchase.Outcome.UNAUTHORIZED));
 
 		assertNull(plugin.buildModel().getOverview());
-		assertTrue(plugin.buildModel().getNotice().contains("rejected the token"));
+		assertTrue(plugin.buildModel().getNotice().contains("Token rejected"));
 	}
 
 	@Test

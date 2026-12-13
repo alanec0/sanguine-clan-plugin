@@ -230,7 +230,7 @@ public class MemberOverviewTest
 		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null);
 
 		assertEquals(Collections.singletonList("No slayer event is running."), overview(null).getSlayerNotes());
-		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("could not be loaded"));
+		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("Couldn't load"));
 	}
 
 	@Test
@@ -323,8 +323,8 @@ public class MemberOverviewTest
 
 		assertTrue(two.isSkip());
 		assertEquals("Skip task", two.getLabel());
-		assertEquals("Skip Zulrah for a different task? This spends one of your 2 skips.", two.getConfirmation());
-		assertEquals("Skip Zulrah for a different task? This spends your last skip.", last.getConfirmation());
+		assertEquals("Skip Zulrah? Uses 1 of your 2 skips.", two.getConfirmation());
+		assertEquals("Skip Zulrah? Uses your last skip.", last.getConfirmation());
 		// which task the question was about, for the API to hold the answer to
 		assertEquals("2026-12-07T08:00:00.000Z", two.getReplacing());
 	}
@@ -337,7 +337,7 @@ public class MemberOverviewTest
 		// shown, disabled, with the reason
 		assertEquals("Skip task (no skips left)", overview(onZulrah(0)).getTaskAction().shownLabel());
 		assertFalse(overview(onZulrah(0)).getTaskAction().isAvailable());
-		assertEquals(new MemberOverview.TaskAction(true, "Skip task (free)", "Skip Zulrah for a different task? Skipping this one costs no skip.",
+		assertEquals(new MemberOverview.TaskAction(true, "Skip task (free)", "Skip Zulrah? This one is free to skip.",
 			"2026-12-07T08:00:00.000Z", null),
 			overview(gated).getTaskAction());
 	}
@@ -349,23 +349,23 @@ public class MemberOverviewTest
 
 		assertFalse(action.isSkip());
 		assertEquals("Get a new task", action.getLabel());
-		assertEquals("Give up Zulrah for a new task? Your free new task is available, so this costs no skip.", action.getConfirmation());
+		assertEquals("Swap Zulrah for a free new task?", action.getConfirmation());
 		assertEquals("2026-12-07T08:00:00.000Z", action.getReplacing());
 	}
 
 	@Test
 	public void aRefusalSaysWhyAndWhenANewTaskIsFree()
 	{
-		assertEquals("You still have a task. A new task is free from 16:00.",
+		assertEquals("You still have a task. Free new task from 16:00.",
 			notice(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z")));
-		assertEquals("You have no skips left. A new task is free from 9 Dec 08:00.",
+		assertEquals("No skips left. Free new task from 9 Dec 08:00.",
 			notice(new TaskRoll(TaskRoll.Outcome.NO_SKIPS, null, "2026-12-09T08:00:00.000Z")));
 		assertEquals("You still have a task.", notice(TaskRoll.of(TaskRoll.Outcome.TASK_IN_HAND)));
-		assertEquals("You were given a task a moment ago.", notice(TaskRoll.of(TaskRoll.Outcome.ALREADY_ROLLED)));
-		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.TASK_CHANGED)).contains("nothing was changed"));
-		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.REFUSED)).contains("was not changed"));
+		assertEquals("You just got a task.", notice(TaskRoll.of(TaskRoll.Outcome.ALREADY_ROLLED)));
+		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.TASK_CHANGED)).contains("Nothing done"));
+		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.REFUSED)).contains("Task unchanged"));
 		assertEquals("No slayer event is running.", notice(TaskRoll.of(TaskRoll.Outcome.NO_EVENT)));
-		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.NOT_ALLOWED)).contains("hold a rank"));
+		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.NOT_ALLOWED)).contains("ranked members only"));
 		// no answer is not a no: the task may have changed
 		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.UNKNOWN)).contains("may or may not have changed"));
 	}

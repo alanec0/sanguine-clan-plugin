@@ -690,19 +690,19 @@ public class SanguineClanPlugin extends Plugin
 		var token = config.apiToken().trim();
 		if (url == null)
 		{
-			return "The API address in the plugin settings is not a valid web address.";
+			return "API address in settings isn't a valid URL.";
 		}
 		if (!ClanApiClient.isSafeForToken(url))
 		{
-			return "The API address must start with https:// so the token is not sent unprotected.";
+			return "API address must start with https://.";
 		}
 		if (token.isEmpty())
 		{
-			return "Enter your API token in the plugin settings. Get one with /apitoken create in the clan Discord.";
+			return "Enter your API token in settings. Get one with /apitoken create in the clan Discord.";
 		}
 		if (!SENDABLE_TOKEN.matcher(token).matches())
 		{
-			return "The API token contains spaces or characters that cannot be sent.";
+			return "API token has spaces or invalid characters.";
 		}
 		return null;
 	}
@@ -861,7 +861,7 @@ public class SanguineClanPlugin extends Plugin
 			awaitedTask = null;
 			if (config.freeTaskNotice())
 			{
-				say("Sanguine slayer: a free new task is available in place of ", task.getBoss(), ".");
+				say("Sanguine slayer: free new task available to replace ", task.getBoss(), ".");
 			}
 		}
 	}
@@ -1068,7 +1068,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 		if (memberData == null && credentials() == null)
 		{
-			return "Log in to the game to download from the clan API.";
+			return "Log in to load clan data.";
 		}
 		if (syncInFlight)
 		{
@@ -1081,12 +1081,11 @@ public class SanguineClanPlugin extends Plugin
 		switch (lastFailure)
 		{
 			case UNAUTHORIZED:
-				return "The clan API rejected the token. Check it in the plugin settings. A token only works on your own"
-					+ " main or a registered alt, and stops working when your main leaves the in-game clan.";
+				return "Token rejected. It only works on your main or a registered alt, while your main is in the clan.";
 			case NETWORK:
-				return "Could not reach the clan API. It will be tried again later.";
+				return "Couldn't reach the clan API. Retrying later.";
 			default:
-				return "The clan API returned an error. It will be tried again later.";
+				return "Clan API error. Retrying later.";
 		}
 	}
 
@@ -1098,7 +1097,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 		if (uploadFailed)
 		{
-			return "The roster upload failed. It will be tried again later.";
+			return "Roster upload failed. Retrying later.";
 		}
 		return lastUploaded == null ? null : "Roster uploaded " + time(lastUploaded);
 	}
@@ -1142,11 +1141,11 @@ public class SanguineClanPlugin extends Plugin
 		var clan = client.getClanSettings();
 		if (clan == null)
 		{
-			return "This account is not in a clan, or the clan has not loaded yet.";
+			return "Not in a clan, or the clan hasn't loaded yet.";
 		}
 		if (inAnotherClan())
 		{
-			return "This account is in " + Text.toJagexName(clan.getName()) + ", not " + CLAN_NAME + ", so ranks are not compared.";
+			return "This account is in " + Text.toJagexName(clan.getName()) + ", not " + CLAN_NAME + ". Ranks not compared.";
 		}
 		return null;
 	}

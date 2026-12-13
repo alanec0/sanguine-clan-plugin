@@ -110,14 +110,14 @@ class SanguineClanPanel extends PluginPanel
 
 		var refresh = new JButton("Refresh");
 		refresh.setFocusable(false);
-		refresh.setToolTipText("Download from the clan API again (at most once a minute)");
+		refresh.setToolTipText("Refresh (at most once a minute)");
 		refresh.addActionListener(e -> onRefresh.run());
 
 		lookupField.setIcon(IconTextField.Icon.SEARCH);
 		lookupField.setPreferredSize(new Dimension(PluginPanel.PANEL_WIDTH - 20, 30));
 		lookupField.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		lookupField.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
-		lookupField.setToolTipText("Type an in-game name and press Enter to look a clan member up");
+		lookupField.setToolTipText("Enter an in-game name to look up");
 		lookupField.addActionListener(e ->
 		{
 			showLookup();
@@ -215,7 +215,7 @@ class SanguineClanPanel extends PluginPanel
 		var overview = model.getOverview();
 		if (overview == null)
 		{
-			clan.add(wrapped("Your slayer task and the clan's bounties show here once they are downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			clan.add(wrapped("Your slayer task and bounties show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 		}
 		else
 		{
@@ -317,7 +317,7 @@ class SanguineClanPanel extends PluginPanel
 		points.removeAll();
 		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null)
 		{
-			points.add(wrapped("Your recent points and your place on the clan's leaderboard show here.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			points.add(wrapped("Your recent points and leaderboard spot show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			return;
 		}
 		if (!overview.getRecentPoints().isEmpty())
@@ -509,7 +509,7 @@ class SanguineClanPanel extends PluginPanel
 		}
 		var stale = days >= ROSTER_STALE_DAYS;
 		var age = days == 0 ? "less than a day old" : days == 1 ? "a day old" : days + " days old";
-		roster.add(wrapped("The clan API's newest roster is " + age + (stale ? ". It acts on none older than a week, so one needs uploading." : "."),
+		roster.add(wrapped("Newest uploaded roster is " + age + (stale ? ". Over a week old, needs a new upload." : "."),
 			stale ? ColorScheme.BRAND_ORANGE : ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 	}
 
@@ -518,8 +518,8 @@ class SanguineClanPanel extends PluginPanel
 		if (report.isUnchecked())
 		{
 			roster.add(header("Roster check"));
-			roster.add(wrapped("Could not be loaded. Until it is, accounts that changed name or left the clan are listed"
-				+ " as unrecorded or as not in the clan.", ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
+			roster.add(wrapped("Couldn't load. Name changes and leavers may show as unrecorded or not in the clan.",
+				ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
 		}
 
 		if (!report.getNameChanges().isEmpty())
@@ -531,7 +531,7 @@ class SanguineClanPanel extends PluginPanel
 				var command = change.command();
 				roster.add(row(change.getNewName(), recordedAs, ColorScheme.PROGRESS_INPROGRESS_COLOR,
 					command == null ? change.getNewName() : command,
-					command == null ? "Copy the new name, for their Discord nickname" : commandTip(command)));
+					command == null ? "Copy the new name for their Discord nickname" : commandTip(command)));
 			}
 		}
 
@@ -593,9 +593,9 @@ class SanguineClanPanel extends PluginPanel
 	/** Asks for confirmation first when the action gives up a task. */
 	private JButton taskButton(MemberOverview.TaskAction action, boolean busy)
 	{
-		var button = new JButton(busy ? "Asking the Slayer Master..." : action.shownLabel());
+		var button = new JButton(busy ? "Getting a task..." : action.shownLabel());
 		enableAction(button, !busy && action.isAvailable());
-		button.setToolTipText("Asks the clan API, which posts your new task in the clan Discord as /slayer does");
+		button.setToolTipText("Same as /slayer. Your new task is posted in the clan Discord.");
 		button.addActionListener(e ->
 		{
 			if (action.getConfirmation() == null || JOptionPane.showConfirmDialog(this, action.getConfirmation(), action.getLabel(),

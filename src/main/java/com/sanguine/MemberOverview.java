@@ -225,10 +225,10 @@ class MemberOverview
 	{
 		if (data.getMe().getDiscordId() == null)
 		{
-			return "This token is not a clan member's own, so it has no slayer task. Get yours with /apitoken create in the clan Discord.";
+			return "Not a member's token, so no slayer task. Get yours with /apitoken create in the clan Discord.";
 		}
 		return data.isSlayerFailed()
-			? "Your slayer standing could not be loaded. It is asked for again with the next refresh."
+			? "Couldn't load your slayer task. Retrying next refresh."
 			: "No slayer event is running.";
 	}
 
@@ -394,16 +394,16 @@ class MemberOverview
 		var free = instant(inHand.getFreeNewTaskAt());
 		if (free != null && !free.isAfter(now))
 		{
-			return new TaskAction(false, "Get a new task", "Give up " + boss + " for a new task? Your free new task is available, so this costs no skip.", assigned, null);
+			return new TaskAction(false, "Get a new task", "Swap " + boss + " for a free new task?", assigned, null);
 		}
 		if (inHand.isSkipIsFree())
 		{
-			return new TaskAction(true, "Skip task (free)", "Skip " + boss + " for a different task? Skipping this one costs no skip.", assigned, null);
+			return new TaskAction(true, "Skip task (free)", "Skip " + boss + "? This one is free to skip.", assigned, null);
 		}
 		if (slayer.getSkips() > 0)
 		{
-			return new TaskAction(true, "Skip task", "Skip " + boss + " for a different task? This spends "
-				+ (slayer.getSkips() == 1 ? "your last skip." : "one of your " + slayer.getSkips() + " skips."), assigned, null);
+			return new TaskAction(true, "Skip task", "Skip " + boss + "? Uses "
+				+ (slayer.getSkips() == 1 ? "your last skip." : "1 of your " + slayer.getSkips() + " skips."), assigned, null);
 		}
 		return new TaskAction(true, "Skip task", null, assigned, "no skips left");
 	}
@@ -463,25 +463,25 @@ class MemberOverview
 	static String taskNotice(TaskRoll roll, Instant now, ZoneId zone)
 	{
 		var free = instant(roll.getFreeNewTaskAt());
-		var freeFrom = free == null ? "" : " A new task is free from " + format(free, now, zone) + ".";
+		var freeFrom = free == null ? "" : " Free new task from " + format(free, now, zone) + ".";
 		switch (roll.getOutcome())
 		{
 			case TASK_IN_HAND:
 				return "You still have a task." + freeFrom;
 			case NO_SKIPS:
-				return "You have no skips left." + freeFrom;
+				return "No skips left." + freeFrom;
 			case ALREADY_ROLLED:
-				return "You were given a task a moment ago.";
+				return "You just got a task.";
 			case TASK_CHANGED:
-				return "Your task was no longer the one shown here, so nothing was changed.";
+				return "Your task had already changed. Nothing done.";
 			case REFUSED:
-				return "The clan API refused the request, so your task was not changed.";
+				return "Request refused. Task unchanged.";
 			case NO_EVENT:
 				return "No slayer event is running.";
 			case NOT_ALLOWED:
-				return "The Slayer Master only gives tasks to clan members who hold a rank.";
+				return "Tasks are for ranked members only.";
 			default:
-				return "The clan API gave no answer, so your task may or may not have changed.";
+				return "No answer from the clan API. Your task may or may not have changed.";
 		}
 	}
 
