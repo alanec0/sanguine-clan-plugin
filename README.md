@@ -36,9 +36,9 @@ you're on the mod team.
   announcements and events channels, and of the bot's posts about votes and events. Click
   one to open it in Discord.
 - **History tab:** your last ten point changes (how many points or clan points, when, and
-  what each was for), the top ten of the clan's all-time points board with your own place
-  on it, and who you've raided with (from `/submitraid` in Discord): their current name,
-  raids together, and the last raid and date.
+  what each was for), the top ten on this month's points board with your own place on it,
+  and who you've raided with (from `/submitraid` in #team-raid-submissions, a click away):
+  their current name, raids together, and the last raid and date.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
   points, slayer tasks, alts and raids with you.
@@ -107,8 +107,9 @@ Ranks and guests are only checked while you're on an account in Sanguine PvM.
 The plugin only talks to the clan's own API, and only once you've entered a token. It
 doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 
-- A sync is nine GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
-  `/members`, `/events`, `/announcements`, `/members/{id}/points` and `/members/{id}/raids`.
+- A sync is ten GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
+  `/members`, `/events`, `/announcements`, `/members/{id}/points`, `/members/{id}/raids` and
+  `/leaderboard?period=month`.
   It runs when you log in and then every 10 minutes. You can change the interval, but it
   never syncs more than once a minute, Refresh button included.
 - For staff a sync is three more GETs: `/known-names`, `/approvals` and `/roster-check`.

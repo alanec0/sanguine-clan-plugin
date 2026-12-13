@@ -539,13 +539,13 @@ public class PluginBehaviourTest
 		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), Fixtures.slayer(Fixtures.task("Vorkath")), false, null, checked,
 			Arrays.asList(Fixtures.event("December Bingo", null, null, null)),
 			Arrays.asList(Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Raid night")),
-			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null)), null));
+			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null)), null, null));
 
 		after(Duration.ofMinutes(30));
 		var missed = new ClanData(
 			Arrays.asList(Fixtures.member("Main One", "Sage", "Alt One"), Fixtures.member("Gone Away", "Natural")),
 			RECORDS.getNames(), null, true, null, true);
-		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null, null));
+		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
@@ -564,7 +564,7 @@ public class PluginBehaviourTest
 		inClan("Sanguine PvM");
 		logIn();
 		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null,
-			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null, null));
+			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("Couldn't load"));
@@ -1149,7 +1149,7 @@ public class PluginBehaviourTest
 			views(tabs).select(tabs.get(1));
 			panel.setModel(model);
 			assertNull(labelWith(panel, "Zulrah"));
-			assertNotNull(labelWith(panel, "Leaderboard"));
+			assertNotNull(labelWith(panel, "Monthly leaderboard"));
 
 			// a lookup has no staff view to bring forward: it is on the member view
 			panel.showLookup();
@@ -1215,7 +1215,7 @@ public class PluginBehaviourTest
 		logIn();
 		var data = Fixtures.memberDownload(null);
 		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null,
-			Fixtures.raids(2, Fixtures.raidPartner("7", "Raid Buddy", 2))));
+			Fixtures.raids(2, Fixtures.raidPartner("7", "Raid Buddy", 2)), Fixtures.monthly()));
 		var open = plugin.buildModel();
 		when(config.collapsedSections()).thenReturn("Raided with");
 		var collapsed = plugin.buildModel();
@@ -1230,17 +1230,17 @@ public class PluginBehaviourTest
 			panel.setModel(collapsed);
 			assertNull(labelWith(panel, "Raid Buddy"));
 
-			var header = labelWith(panel, "Leaderboard").getParent();
+			var header = labelWith(panel, "Monthly leaderboard").getParent();
 			header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
 		});
 
-		verify(config).collapsedSections("Leaderboard\nRaided with");
+		verify(config).collapsedSections("Monthly leaderboard\nRaided with");
 	}
 
 	private static MemberData withEvents(ApiEvent... events)
 	{
 		var data = Fixtures.memberDownload(null);
-		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null, null);
+		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null, null, null);
 	}
 
 	@Test
@@ -1630,7 +1630,7 @@ public class PluginBehaviourTest
 	public void aTokenThatBelongsToNoMemberIsOfferedNoTaskAndAsksForNone()
 	{
 		logIn();
-		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null, null));
+		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null, null, null));
 
 		assertNull(plugin.buildModel().getOverview().getTaskAction());
 		press(false);
@@ -1694,7 +1694,7 @@ public class PluginBehaviourTest
 		onDownloaded = null;
 		now = now.plus(Duration.ofMinutes(30));
 		plugin.onGameTick(new GameTick());
-		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null, null));
+		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals(50, model.getOverview().getProgress().getPercent());
@@ -1753,7 +1753,7 @@ public class PluginBehaviourTest
 		inClan("Sanguine PvM");
 		logIn();
 		var data = Fixtures.memberDownload(null);
-		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, Fixtures.raids(0)));
+		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, Fixtures.raids(0), null));
 		// the game counts the account among its own clan's members
 		when(account.isClanMember()).thenReturn(true);
 		var players = mock(IndexedObjectSet.class);

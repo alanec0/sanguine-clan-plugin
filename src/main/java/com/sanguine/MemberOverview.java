@@ -2,6 +2,7 @@ package com.sanguine;
 
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiMember;
+import com.sanguine.api.ApiMonthlyLeaderboard;
 import com.sanguine.api.ApiPointChange;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiSlayer;
@@ -14,7 +15,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -38,7 +38,8 @@ class MemberOverview
 	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
 	private static final int ANNOUNCEMENT_LENGTH = 120;
 	private static final int LEADERS = 10;
-	private static final String SUBMIT_RAIDS = "Submit raids with /submitraid in Discord for clan points.";
+	/** Where /submitraid is run. */
+	static final String RAID_CHANNEL = "#team-raid-submissions";
 
 	@Value
 	static class Card
@@ -175,8 +176,10 @@ class MemberOverview
 	@Value
 	static class RaidHistory
 	{
-		/** How many raids they submitted and with how many clanmates, then where to submit more. */
+		/** How many raids they submitted and with how many clanmates. */
 		String summary;
+		/** Where to submit more; opens the channel when the API sent its link. */
+		Post submit;
 		/** One per partner still in the clan, most raids together first. */
 		List<Post> partners;
 	}
@@ -200,7 +203,7 @@ class MemberOverview
 	List<Post> announcements;
 	/** The member's newest point changes, newest first; empty when there are none or the API could not say. */
 	List<Post> recentPoints;
-	/** The top of the all-time points board under the member's own place on it; null for a member with no points on record. */
+	/** The top of this month's points board under the member's own place on it; null for a token that belongs to no member, or when the API could not say. */
 	Post leaderboard;
 	/** Null with no slayer standing; otherwise shown, and disabled with the reason when no task can be requested. */
 	@With
@@ -290,7 +293,8 @@ class MemberOverview
 			.collect(Collectors.toUnmodifiableList());
 		var submitted = raids.getRaids() == 0 ? "No raids yet."
 			: count(raids.getRaids(), "raid") + (partners.isEmpty() ? "" : " with " + count(partners.size(), "clanmate")) + ".";
-		return new RaidHistory(submitted + "\n" + SUBMIT_RAIDS, partners);
+		var submit = new Post("/submitraid in " + RAID_CHANNEL, null, List.of("Clan points for raids with clanmates."), raids.getSubmitUrl());
+		return new RaidHistory(submitted, submit, partners);
 	}
 
 	private static List<Post> events(MemberData data, Instant now, ZoneId zone)
@@ -324,16 +328,20 @@ class MemberOverview
 
 	private static Post leaderboard(MemberData data)
 	{
-		var ranked = data.getRecords().getMembers().stream()
-			.filter(member -> member.getPoints() != null)
-			.sorted(Comparator.comparing(ApiMember::getPoints).reversed())
-			.collect(Collectors.toUnmodifiableList());
+		var monthly = data.getMonthly();
+		var id = data.getMe().getDiscordId();
+		if (monthly == null || id == null)
+		{
+			return null;
+		}
+		var ranked = monthly.getStandings();
 		var leaders = ranked.stream().limit(LEADERS)
-			.map(member -> place(member, ranked) + ". " + member.getRsn() + ": " + QuantityFormatter.formatNumber(member.getPoints()))
+			.map(standing -> place(standing.getPoints(), ranked) + ". " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()))
 			.collect(Collectors.toUnmodifiableList());
-		return own(data)
-			.map(own -> new Post("You are #" + place(own, ranked) + " of " + ranked.size(), null, leaders, null))
-			.orElse(null);
+		var title = ranked.stream().filter(standing -> id.equals(standing.getDiscordId())).findFirst()
+			.map(own -> "You are #" + place(own.getPoints(), ranked) + " of " + ranked.size() + " in " + monthly.getMonth())
+			.orElse("No points yet in " + monthly.getMonth());
+		return new Post(title, null, leaders, null);
 	}
 
 	/** The token owner's record, when it has points. */
@@ -346,9 +354,9 @@ class MemberOverview
 	}
 
 	/** Members level on points share a place. */
-	private static long place(ApiMember member, List<ApiMember> ranked)
+	private static long place(int points, List<ApiMonthlyLeaderboard.Standing> ranked)
 	{
-		return 1 + ranked.stream().filter(other -> other.getPoints() > member.getPoints()).count();
+		return 1 + ranked.stream().filter(other -> other.getPoints() > points).count();
 	}
 
 	private static List<Post> announcements(MemberData data, Instant now, ZoneId zone)

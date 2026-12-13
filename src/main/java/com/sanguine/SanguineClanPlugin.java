@@ -338,7 +338,7 @@ public class SanguineClanPlugin extends Plugin
 			&& client.getClanSettings() != null && !inAnotherClan()
 			&& RaidClear.isSubmittable(event.getMessage(), raids.getSubmittableRaids()) && clanmateNearby())
 		{
-			say("Sanguine: raided with clanmates? Use ", "/submitraid", " in Discord for clan points.");
+			say("Sanguine: raided with clanmates? Use ", "/submitraid", " in " + MemberOverview.RAID_CHANNEL + " for clan points.");
 		}
 	}
 

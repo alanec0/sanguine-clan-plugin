@@ -8,6 +8,7 @@ import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMe;
 import com.sanguine.api.ApiMember;
+import com.sanguine.api.ApiMonthlyLeaderboard;
 import com.sanguine.api.ApiPointChange;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiRank;
@@ -129,7 +130,18 @@ final class Fixtures
 
 	static ApiRaids raids(int raids, ApiRaids.Partner... partners)
 	{
-		return new ApiRaids(raids, Arrays.asList(partners), Arrays.asList("theatre_of_blood", "chambers_of_xeric_challenge_mode"));
+		return new ApiRaids(raids, Arrays.asList(partners), Arrays.asList("theatre_of_blood", "chambers_of_xeric_challenge_mode"),
+			"https://discord.com/channels/9/40");
+	}
+
+	static ApiMonthlyLeaderboard monthly(ApiMonthlyLeaderboard.Standing... standings)
+	{
+		return new ApiMonthlyLeaderboard("December", Arrays.asList(standings));
+	}
+
+	static ApiMonthlyLeaderboard.Standing standing(String discordId, String rsn, int points)
+	{
+		return new ApiMonthlyLeaderboard.Standing(discordId, rsn, points);
 	}
 
 	static ApiAnnouncement announcement(String author, String postedAt, String text)
@@ -172,7 +184,7 @@ final class Fixtures
 	/** A download with no rank, in which no request failed and none of the optional parts arrived. */
 	static MemberData download(ApiMe me, List<ApiBounty> bounties, ApiSlayer slayer, ClanData records)
 	{
-		return new MemberData(me, bounties, slayer, false, null, records, null, null, null, null);
+		return new MemberData(me, bounties, slayer, false, null, records, null, null, null, null, monthly());
 	}
 
 	static ClanDirectory directory(List<ApiMember> members, List<ApiKnownName> names)

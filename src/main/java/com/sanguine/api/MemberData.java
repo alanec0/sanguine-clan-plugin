@@ -25,6 +25,8 @@ public class MemberData
 	List<ApiPointChange> pointChanges;
 	/** Who the member raided with; null when the API could not say or the token belongs to no member. */
 	ApiRaids raids;
+	/** This month's drop points board; null when the API could not say. */
+	ApiMonthlyLeaderboard monthly;
 
 
 	/**
@@ -44,14 +46,15 @@ public class MemberData
 		var keptAnnouncements = announcements == null ? earlier.announcements : announcements;
 		var keptPointChanges = pointChanges == null ? earlier.pointChanges : pointChanges;
 		var keptRaids = raids == null ? earlier.raids : raids;
+		var keptMonthly = monthly == null ? earlier.monthly : monthly;
 		return slayerFailed
-			? new MemberData(me, bounties, earlier.slayer, earlier.slayerFailed, rank, kept, keptEvents, keptAnnouncements, keptPointChanges, keptRaids)
-			: new MemberData(me, bounties, slayer, false, rank, kept, keptEvents, keptAnnouncements, keptPointChanges, keptRaids);
+			? new MemberData(me, bounties, earlier.slayer, earlier.slayerFailed, rank, kept, keptEvents, keptAnnouncements, keptPointChanges, keptRaids, keptMonthly)
+			: new MemberData(me, bounties, slayer, false, rank, kept, keptEvents, keptAnnouncements, keptPointChanges, keptRaids, keptMonthly);
 	}
 
 	/** Replaces the slayer standing with the one returned for a new task. */
 	public MemberData withSlayer(ApiSlayer rolled)
 	{
-		return new MemberData(me, bounties, rolled, false, rank, records, events, announcements, pointChanges, raids);
+		return new MemberData(me, bounties, rolled, false, rank, records, events, announcements, pointChanges, raids, monthly);
 	}
 }

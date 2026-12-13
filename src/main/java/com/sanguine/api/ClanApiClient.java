@@ -78,7 +78,7 @@ public class ClanApiClient
 
 	/**
 	 * Downloads everything a sync shows, one request after the other. The events, announcements,
-	 * point changes and raids are optional: each is null when its request fails.
+	 * point changes, raids and monthly leaderboard are optional: each is null when its request fails.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -94,7 +94,8 @@ public class ClanApiClient
 								getOptional(download, "announcements", list("announcements", ApiAnnouncement[].class, ClanApiClient::complete), (announcements, announcementsFailed) ->
 									getOwn(download, me, "points", list("changes", ApiPointChange[].class, ClanApiClient::complete), pointChanges ->
 										getOwn(download, me, "raids", object(ApiRaids.class, ClanApiClient::complete), raids ->
-											onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges, raids)))))))))));
+											getOptional(download, "leaderboard?period=month", object(ApiMonthlyLeaderboard.class, ClanApiClient::complete), (monthly, monthlyFailed) ->
+												onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges, raids, monthly))))))))))));
 		return () -> download.getStopped().set(true);
 	}
 
@@ -419,6 +420,12 @@ public class ClanApiClient
 			&& raids.getPartners().stream().allMatch(partner -> partner != null && partner.getDiscordId() != null && partner.getLastRaid() != null);
 	}
 
+	private static boolean complete(ApiMonthlyLeaderboard monthly)
+	{
+		return monthly.getMonth() != null && monthly.getStandings() != null
+			&& monthly.getStandings().stream().allMatch(standing -> standing != null && standing.getDiscordId() != null && standing.getRsn() != null);
+	}
+
 	private static boolean complete(ApiKnownName name)
 	{
 		return name.getRsn() != null && name.getKind() != null;
@@ -501,10 +508,17 @@ public class ClanApiClient
 		});
 	}
 
+	/** @param path under the API address, and an optional query after a {@code ?}, e.g. {@code leaderboard?period=month} */
 	private static Request.Builder request(HttpUrl baseUrl, Credentials credentials, String path)
 	{
+		var parts = path.split("\\?", 2);
+		var url = baseUrl.newBuilder().addPathSegments(parts[0]);
+		if (parts.length > 1)
+		{
+			url.encodedQuery(parts[1]);
+		}
 		return new Request.Builder()
-			.url(baseUrl.newBuilder().addPathSegments(path).build())
+			.url(url.build())
 			.header("Authorization", "Bearer " + credentials.getToken())
 			.header("X-Account-Name", credentials.getAccountName());
 	}

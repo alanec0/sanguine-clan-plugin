@@ -13,6 +13,8 @@ public class ApiRaids
 	List<Partner> partners;
 	/** The Wise Old Man metrics of the raids /submitraid takes. */
 	List<String> submittableRaids;
+	/** The Discord channel /submitraid is run in; null when the API has none. */
+	String submitUrl;
 
 	@Value
 	public static class Partner

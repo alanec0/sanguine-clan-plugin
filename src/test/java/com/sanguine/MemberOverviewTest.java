@@ -6,6 +6,7 @@ import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiPointChange;
+import com.sanguine.api.ApiMonthlyLeaderboard;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiRank;
@@ -41,7 +42,7 @@ public class MemberOverviewTest
 	private static MemberOverview ranked(ApiRank rank)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null, null), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null, null, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -118,14 +119,14 @@ public class MemberOverviewTest
 	private static MemberOverview withNews(List<ApiEvent> events, List<ApiAnnouncement> announcements)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null, null), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null, null, null), NOW, ZoneOffset.UTC);
 	}
 
 	private static MemberOverview withRaids(ApiRaids raids)
 	{
 		var data = Fixtures.memberDownload(null);
 		return MemberOverview.of(
-			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, raids), NOW, ZoneOffset.UTC);
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, raids, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -137,7 +138,7 @@ public class MemberOverviewTest
 			Fixtures.raidPartner("8", null, 1),
 			Fixtures.with(Fixtures.raidPartner("9", "Once", 1), "lastRaidAt", "2025-11-02T21:00:00.000Z"))).getRaids();
 
-		assertEquals("3 raids with 2 clanmates.\nSubmit raids with /submitraid in Discord for clan points.", raids.getSummary());
+		assertEquals("3 raids with 2 clanmates.", raids.getSummary());
 		assertEquals(Arrays.asList("Raid Buddy", "Once"), raids.getPartners().stream().map(MemberOverview.Post::getTitle).collect(Collectors.toList()));
 		var buddy = raids.getPartners().get(0);
 		assertEquals(Integer.valueOf(HiscoreSkill.THEATRE_OF_BLOOD.getSpriteId()), buddy.getSprite());
@@ -151,7 +152,9 @@ public class MemberOverviewTest
 		var raids = withRaids(Fixtures.raids(0)).getRaids();
 
 		assertTrue(raids.getPartners().isEmpty());
-		assertEquals("No raids yet.\nSubmit raids with /submitraid in Discord for clan points.", raids.getSummary());
+		assertEquals("No raids yet.", raids.getSummary());
+		assertEquals(new MemberOverview.Post("/submitraid in #team-raid-submissions", null,
+			Arrays.asList("Clan points for raids with clanmates."), "https://discord.com/channels/9/40"), raids.getSubmit());
 		// no answer from the API: nothing to show
 		assertNull(withRaids(null).getRaids());
 	}
@@ -160,7 +163,7 @@ public class MemberOverviewTest
 	{
 		var data = Fixtures.memberDownload(null);
 		return MemberOverview.of(
-			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes), null), NOW, ZoneOffset.UTC);
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes), null, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -184,29 +187,38 @@ public class MemberOverviewTest
 	}
 
 	@Test
-	public void theLeaderboardListsTheTopTenUnderTheMembersOwnPlaceAndMembersLevelOnPointsShareOne()
+	public void theMonthlyLeaderboardListsTheTopTenUnderTheMembersOwnPlaceAndMembersLevelOnPointsShareOne()
 	{
-		var others = Stream.of(5120, 900, 900, 300, 260, 259, 258, 257, 256, 255)
-			.map(points -> with(Fixtures.member("Has " + points, null), "points", points));
-		var members = Stream.concat(others, Stream.of(
-				with(Fixtures.member("Main One", null), "discordId", "1"),
-				with(Fixtures.member("No Record", null), "points", null)))
-			.collect(Collectors.toList());
-		var data = Fixtures.download(Fixtures.me("1"), Collections.emptyList(), null, new ClanData(members, Collections.emptyList(), null, null));
+		var standings = Stream.concat(
+				Stream.of(5120, 900, 900, 300, 260, 259, 258, 257, 256, 255).map(points -> Fixtures.standing("id" + points, "Has " + points, points)),
+				Stream.of(Fixtures.standing("1", "Main One", 10)))
+			.toArray(ApiMonthlyLeaderboard.Standing[]::new);
 
-		assertEquals(new MemberOverview.Post("You are #11 of 11", null,
+		assertEquals(new MemberOverview.Post("You are #11 of 11 in December", null,
 			Arrays.asList("1. Has 5120: 5,120", "2. Has 900: 900", "2. Has 900: 900", "4. Has 300: 300", "5. Has 260: 260",
 				"6. Has 259: 259", "7. Has 258: 258", "8. Has 257: 257", "9. Has 256: 256", "10. Has 255: 255"), null),
-			MemberOverview.of(data, NOW, ZoneOffset.UTC).getLeaderboard());
+			withMonthly("1", Fixtures.monthly(standings)));
 	}
 
 	@Test
-	public void aTokenThatBelongsToNoMemberHasNoPlaceOnTheLeaderboard()
+	public void aMemberWithNoPointsThisMonthStillSeesTheTop()
 	{
-		var shared = Fixtures.download(Fixtures.me(null), Collections.emptyList(), null,
-			new ClanData(Collections.singletonList(Fixtures.member("Main One", null)), Collections.emptyList(), null, null));
+		assertEquals(new MemberOverview.Post("No points yet in December", null, Arrays.asList("1. Has 40: 40"), null),
+			withMonthly("1", Fixtures.monthly(Fixtures.standing("2", "Has 40", 40))));
+	}
 
-		assertNull(MemberOverview.of(shared, NOW, ZoneOffset.UTC).getLeaderboard());
+	@Test
+	public void thereIsNoMonthlyLeaderboardForATokenThatBelongsToNoMemberOrWhenTheApiCouldNotSay()
+	{
+		assertNull(withMonthly(null, Fixtures.monthly(Fixtures.standing("2", "Has 40", 40))));
+		assertNull(withMonthly("1", null));
+	}
+
+	private static MemberOverview.Post withMonthly(String discordId, ApiMonthlyLeaderboard monthly)
+	{
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(new MemberData(Fixtures.me(discordId), data.getBounties(), null, false, null, data.getRecords(), null, null, null, null, monthly),
+			NOW, ZoneOffset.UTC).getLeaderboard();
 	}
 
 	@Test
@@ -263,7 +275,7 @@ public class MemberOverviewTest
 	@Test
 	public void aSlayerStandingThatCouldNotBeLoadedIsNotCalledNoEvent()
 	{
-		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null, null);
+		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null, null, null);
 
 		assertEquals(Collections.singletonList("No slayer event is running."), overview(null).getSlayerNotes());
 		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("Couldn't load"));

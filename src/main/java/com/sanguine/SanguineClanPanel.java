@@ -317,14 +317,14 @@ class SanguineClanPanel extends PluginPanel
 		history.removeAll();
 		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null && overview.getRaids() == null)
 		{
-			history.add(wrapped("Your points, leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(wrapped("Your points, monthly leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			return;
 		}
 		if (!overview.getRecentPoints().isEmpty() && open(history, "Recent points", header("Recent points"), collapsed))
 		{
 			overview.getRecentPoints().forEach(change -> history.add(post(change)));
 		}
-		if (overview.getLeaderboard() != null && open(history, "Leaderboard", header("Leaderboard"), collapsed))
+		if (overview.getLeaderboard() != null && open(history, "Monthly leaderboard", header("Monthly leaderboard"), collapsed))
 		{
 			history.add(post(overview.getLeaderboard()));
 		}
@@ -332,6 +332,7 @@ class SanguineClanPanel extends PluginPanel
 		if (raids != null && open(history, "Raided with", header("Raided with"), collapsed))
 		{
 			history.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(post(raids.getSubmit()));
 			raids.getPartners().forEach(partner -> history.add(post(partner)));
 		}
 	}
