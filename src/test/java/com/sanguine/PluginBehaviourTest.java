@@ -1085,7 +1085,7 @@ public class PluginBehaviourTest
 			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
 			panel.setModel(model);
 			// the member view comes first; the staff tabs are not in the panel until their view is chosen
-			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6"), titles(tabsOf(panel)));
+			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6"), titles(tabsOf(panel)));
 			assertTrue(tabsOf(panel).get(0).isSelected());
 			// every count at its widest still fits on one row
 			var views = views(tabsOf(panel));
@@ -1097,7 +1097,7 @@ public class PluginBehaviourTest
 			panel.showLookup();
 			var tabs = tabsOf(panel);
 			// one application; a rank change and a blacklisted member; a rename, a leaver and a stranger
-			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
+			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
 			assertTrue(tabs.get(2).isSelected() && tabs.get(3).isSelected());
 
 			((MaterialTabGroup) tabs.get(4).getParent()).select(tabs.get(4));
@@ -1143,9 +1143,9 @@ public class PluginBehaviourTest
 			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
 			panel.setModel(model);
 			var tabs = tabsOf(panel);
-			assertEquals(Arrays.asList("Clan 1", "Points"), titles(tabs));
+			assertEquals(Arrays.asList("Clan 1", "History"), titles(tabs));
 
-			// the points have a tab of their own, which a redraw leaves chosen
+			// the history has a tab of its own, which a redraw leaves chosen
 			views(tabs).select(tabs.get(1));
 			panel.setModel(model);
 			assertNull(labelWith(panel, "Zulrah"));

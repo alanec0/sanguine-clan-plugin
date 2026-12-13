@@ -60,7 +60,7 @@ class SanguineClanPanel extends PluginPanel
 	private final IconTextField lookupField = new IconTextField();
 	private final JPanel header;
 	private final JPanel clan = tabContent();
-	private final JPanel points = tabContent();
+	private final JPanel history = tabContent();
 	private final JPanel now = tabContent();
 	private final JPanel ranks = tabContent();
 	private final JPanel roster = tabContent();
@@ -152,7 +152,7 @@ class SanguineClanPanel extends PluginPanel
 		staff.add(staffDisplay, BorderLayout.CENTER);
 
 		clanTab = tab(views, "Clan", clan);
-		tab(views, "Points", points);
+		tab(views, "History", history);
 		staffTab = tab(views, "Staff", staff);
 		nowTab = tab(staffTabs, "Now", now);
 		ranksTab = tab(staffTabs, "Ranks", ranks);
@@ -222,7 +222,7 @@ class SanguineClanPanel extends PluginPanel
 			addOverview(overview, model);
 		}
 		clanTab.setText(tabTitle("Clan", overview == null ? 0 : overview.getBounties().size()));
-		setPoints(overview);
+		setHistory(overview);
 
 		if (model.isStaff())
 		{
@@ -312,30 +312,30 @@ class SanguineClanPanel extends PluginPanel
 		}
 	}
 
-	private void setPoints(MemberOverview overview)
+	private void setHistory(MemberOverview overview)
 	{
-		points.removeAll();
+		history.removeAll();
 		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null && overview.getRaids() == null)
 		{
-			points.add(wrapped("Your recent points, leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(wrapped("Your recent points, leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			return;
 		}
 		if (!overview.getRecentPoints().isEmpty())
 		{
-			points.add(header("Recent points"));
-			overview.getRecentPoints().forEach(change -> points.add(post(change)));
+			history.add(header("Recent points"));
+			overview.getRecentPoints().forEach(change -> history.add(post(change)));
 		}
 		if (overview.getLeaderboard() != null)
 		{
-			points.add(header("Leaderboard"));
-			points.add(post(overview.getLeaderboard()));
+			history.add(header("Leaderboard"));
+			history.add(post(overview.getLeaderboard()));
 		}
 		var raids = overview.getRaids();
 		if (raids != null)
 		{
-			points.add(header("Raided with"));
-			points.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
-			raids.getPartners().forEach(partner -> points.add(post(partner)));
+			history.add(header("Raided with"));
+			history.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			raids.getPartners().forEach(partner -> history.add(post(partner)));
 		}
 	}
 
