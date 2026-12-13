@@ -30,7 +30,7 @@ final class RaidClear
 		}
 		var raid = simplified(completion.group(1));
 		return submittable.stream()
-			.map(MemberOverview::hiscore)
+			.map(Metrics::hiscore)
 			.filter(Objects::nonNull)
 			.map(HiscoreSkill::getName)
 			.anyMatch(name -> simplified(name).equals(raid));

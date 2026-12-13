@@ -14,7 +14,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -23,8 +22,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Value;
 import lombok.With;
-import net.runelite.client.hiscore.HiscoreSkill;
-import net.runelite.client.hiscore.HiscoreSkillType;
 import net.runelite.client.util.QuantityFormatter;
 
 /** Everything the member view shows, as display text. */
@@ -259,7 +256,7 @@ class MemberOverview
 		var free = instant(task.getFreeNewTaskAt());
 		var freeFrom = Stream.ofNullable(free)
 			.map(from -> from.isAfter(now) ? "Free new task from " + format(from, now, zone) : "A free new task is available");
-		return new Card(null, task.getBoss(), sprite(task), Stream.concat(rules(task), freeFrom).collect(Collectors.toUnmodifiableList()));
+		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()), Stream.concat(rules(task), freeFrom).collect(Collectors.toUnmodifiableList()));
 	}
 
 	private static List<String> slayerNotes(ApiSlayer slayer, Instant now, ZoneId zone)
@@ -287,7 +284,7 @@ class MemberOverview
 			.map(partner ->
 			{
 				var last = instant(partner.getLastRaidAt());
-				return new Post(partner.getRsn(), sprite(partner.getLastRaidMetric()), List.of(
+				return new Post(partner.getRsn(), Metrics.sprite(partner.getLastRaidMetric()), List.of(
 					count(partner.getRaids(), "raid"),
 					"Last: " + partner.getLastRaid() + (last == null ? "" : ", " + day(last, now, zone))), null);
 			})
@@ -307,7 +304,7 @@ class MemberOverview
 		return data.getEvents().stream().map(event ->
 		{
 			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> "Ends " + format(end, now, zone));
-			return new Post(event.getTitle(), sprite(event.getMetric()), ends.collect(Collectors.toUnmodifiableList()), event.getUrl());
+			return new Post(event.getTitle(), Metrics.sprite(event.getMetric()), ends.collect(Collectors.toUnmodifiableList()), event.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
 	}
 
@@ -322,7 +319,7 @@ class MemberOverview
 			var at = instant(change.getAt());
 			var amount = (change.getPoints() > 0 ? "+" : "")
 				+ count(change.getPoints(), ApiPointChange.CLAN_POINTS.equals(change.getBucket()) ? "clan point" : "point");
-			return new Post(at == null ? amount : amount + ", " + format(at, now, zone), sprite(change.getMetric()),
+			return new Post(at == null ? amount : amount + ", " + format(at, now, zone), Metrics.sprite(change.getMetric()),
 				List.of(change.getDescription()), null);
 		}).collect(Collectors.toUnmodifiableList());
 	}
@@ -386,7 +383,7 @@ class MemberOverview
 				bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward,
 				bounty.getExpiresAt() == null ? "Open until claimed" : ends == null ? null : "Ends " + format(ends, now, zone))
 			.filter(Objects::nonNull);
-		return new Card(bounty.getId(), bounty.getTask().getBoss(), sprite(bounty.getTask()),
+		return new Card(bounty.getId(), bounty.getTask().getBoss(), Metrics.bossSprite(bounty.getTask().getMetric()),
 			Stream.concat(terms, rules(bounty.getTask())).collect(Collectors.toUnmodifiableList()));
 	}
 
@@ -403,30 +400,6 @@ class MemberOverview
 				.filter(Objects::nonNull)
 				.collect(Collectors.toUnmodifiableList()))
 			.orElse(List.of());
-	}
-
-	/** The sprite of a task's boss; null when RuneLite lists no boss under its metric. */
-	private static Integer sprite(ApiTask task)
-	{
-		var boss = hiscore(task.getMetric());
-		return boss == null || boss.getType() != HiscoreSkillType.BOSS ? null : boss.getSpriteId();
-	}
-
-	/** The sprite of the boss, raid or skill under a metric; null with no metric and when RuneLite has none. */
-	private static Integer sprite(String metric)
-	{
-		var about = hiscore(metric);
-		return about == null || about.getSpriteId() < 0 ? null : about.getSpriteId();
-	}
-
-	/** The API's metric is the lower-case name of a {@link HiscoreSkill}, runecrafting aside. Null when RuneLite has none. */
-	static HiscoreSkill hiscore(String metric)
-	{
-		var name = "runecrafting".equals(metric) ? HiscoreSkill.RUNECRAFT.name() : metric;
-		return Arrays.stream(HiscoreSkill.values())
-			.filter(skill -> skill.name().equalsIgnoreCase(name))
-			.findFirst()
-			.orElse(null);
 	}
 
 	/** Chooses the button by the API's rules. The API still decides, so the request can be refused. */
