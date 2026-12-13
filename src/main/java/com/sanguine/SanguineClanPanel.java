@@ -592,13 +592,7 @@ class SanguineClanPanel extends PluginPanel
 	private JButton taskButton(MemberOverview.TaskAction action, boolean busy)
 	{
 		var button = new JButton(busy ? "Asking the Slayer Master..." : action.shownLabel());
-		button.setFocusable(false);
-		button.setEnabled(!busy && action.isAvailable());
-		if (!busy && action.isAvailable())
-		{
-			button.setBackground(DIM_SANGUINE_RED);
-			button.setForeground(Color.WHITE);
-		}
+		enableAction(button, !busy && action.isAvailable());
 		button.setToolTipText("Asks the clan API, which posts your new task in the clan Discord as /slayer does");
 		button.addActionListener(e ->
 		{
@@ -616,8 +610,7 @@ class SanguineClanPanel extends PluginPanel
 	private JButton skipButton(MemberOverview.SkipOffer offer, boolean busy)
 	{
 		var button = new JButton(busy ? "Buying from the Slayer Master..." : offer.label());
-		button.setFocusable(false);
-		button.setEnabled(!busy && offer.isAvailable());
+		enableAction(button, !busy && offer.isAvailable());
 		button.setToolTipText(offer.isAvailable() || busy
 			? "Spends clan points on task skips through the clan API, as /slayer buy-skip does"
 			: offer.getUnavailable() + ". Skips are bought with the clan points you have to spend; your total clan points never go down.");
@@ -637,6 +630,18 @@ class SanguineClanPanel extends PluginPanel
 			}
 		});
 		return button;
+	}
+
+	/** A slayer action button: clan red while it can be pressed, the plain grey while it cannot. */
+	private static void enableAction(JButton button, boolean enabled)
+	{
+		button.setFocusable(false);
+		button.setEnabled(enabled);
+		if (enabled)
+		{
+			button.setBackground(DIM_SANGUINE_RED);
+			button.setForeground(Color.WHITE);
+		}
 	}
 
 	/** The lines of a confirmation, wrapped to a readable width. */
