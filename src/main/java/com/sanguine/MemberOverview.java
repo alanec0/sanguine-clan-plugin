@@ -38,6 +38,7 @@ class MemberOverview
 	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
 	private static final int ANNOUNCEMENT_LENGTH = 120;
 	private static final int LEADERS = 10;
+	private static final int RECENT_POINTS = 5;
 	/** Where /submitraid is run. */
 	static final String RAID_CHANNEL = "#team-raid-submissions";
 
@@ -201,7 +202,7 @@ class MemberOverview
 	List<Post> events;
 	/** What staff announced lately, newest first; empty when there is nothing or the API could not say. */
 	List<Post> announcements;
-	/** The member's newest point changes, newest first; empty when there are none or the API could not say. */
+	/** The member's five newest point changes, newest first; empty when there are none or the API could not say. */
 	List<Post> recentPoints;
 	/** The top of this month's points board under the member's own place on it; null for a token that belongs to no member, or when the API could not say. */
 	Post leaderboard;
@@ -316,7 +317,7 @@ class MemberOverview
 		{
 			return List.of();
 		}
-		return data.getPointChanges().stream().map(change ->
+		return data.getPointChanges().stream().limit(RECENT_POINTS).map(change ->
 		{
 			var at = instant(change.getAt());
 			var amount = (change.getPoints() > 0 ? "+" : "")

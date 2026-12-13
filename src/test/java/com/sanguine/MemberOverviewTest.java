@@ -181,6 +181,17 @@ public class MemberOverviewTest
 	}
 
 	@Test
+	public void onlyTheFiveNewestPointChangesShow()
+	{
+		var changes = Stream.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+			.map(n -> Fixtures.pointChange("2026-12-07T09:00:00.000Z", 1, "points", "Drop " + n, null))
+			.toArray(ApiPointChange[]::new);
+
+		assertEquals(Arrays.asList("Drop 1", "Drop 2", "Drop 3", "Drop 4", "Drop 5"),
+			withPoints(changes).getRecentPoints().stream().map(post -> post.getDetails().get(0)).collect(Collectors.toList()));
+	}
+
+	@Test
 	public void thereAreNoPointChangesWhenTheApiCouldNotSay()
 	{
 		assertTrue(withNews(null, null).getRecentPoints().isEmpty());

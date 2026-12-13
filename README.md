@@ -35,7 +35,7 @@ you're on the mod team.
 - **Announcements:** the start of the last few things staff posted in the Discord's
   announcements and events channels, and of the bot's posts about votes and events. Click
   one to open it in Discord.
-- **History tab:** your last ten point changes (how many points or clan points, when, and
+- **History tab:** your last five point changes (how many points or clan points, when, and
   what each was for), the top ten on this month's points board with your own place on it,
   and who you've raided with (from `/submitraid` in #team-raid-submissions, a click away):
   their current name, raids together, and the last raid and date.
