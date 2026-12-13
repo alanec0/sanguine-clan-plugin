@@ -23,9 +23,9 @@ you're on the mod team.
 - **Your account:** points, clan points and progress to your next rank.
 - **Slayer task:** the boss you're on, what counts, when your next free task is, tasks
   completed and skips.
-- **Slayer button:** get a task, get a new one or skip, same as `/slayer` in Discord. It
+- **Slayer buttons:** get a task, get a new one or skip, same as `/slayer` in Discord. It
   asks before replacing a task, and the new one still gets posted in the slayer channel.
-  Buying skips is Discord only.
+  Buy skips with clan points, same as `/slayer buy-skip`.
 - **Bounties:** every open bounty with the boss, reward, winners left, when it ends and
   what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
@@ -122,6 +122,9 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
   and it's never retried. If no answer comes back, the panel says your task may or may not
   have changed and waits for the next sync to find out. If you've picked up a different
   task in Discord since the panel last synced, nothing changes.
+- Buying skips sends one `POST /members/{id}/slayer/skip-purchases` per confirmed purchase,
+  with how many and the price you were shown, and it's never retried. If the price has
+  changed, nothing is bought.
 - Lookups and the guest check use what's already downloaded, so looking someone up or a
   guest joining sends nothing. The right-click option only opens the panel.
 - Clearing the token or turning the plugin off stops a sync in progress and clears what
