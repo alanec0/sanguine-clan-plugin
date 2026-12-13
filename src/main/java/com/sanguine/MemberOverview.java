@@ -38,7 +38,7 @@ class MemberOverview
 	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
 	private static final int ANNOUNCEMENT_LENGTH = 120;
 	private static final int LEADERS = 10;
-	private static final String SUBMIT_RAIDS = "Use /submitraid in Discord after raids with clanmates for clan points.";
+	private static final String SUBMIT_RAIDS = "Submit raids with /submitraid in Discord for clan points.";
 
 	@Value
 	static class Card
@@ -284,12 +284,12 @@ class MemberOverview
 			{
 				var last = instant(partner.getLastRaidAt());
 				return new Post(partner.getRsn(), sprite(partner.getLastRaidMetric()), List.of(
-					count(partner.getRaids(), "raid") + " together",
+					count(partner.getRaids(), "raid"),
 					"Last: " + partner.getLastRaid() + (last == null ? "" : ", " + day(last, now, zone))), null);
 			})
 			.collect(Collectors.toUnmodifiableList());
-		var submitted = raids.getRaids() == 0 ? "No submitted raids yet."
-			: count(raids.getRaids(), "submitted raid") + (partners.isEmpty() ? "" : " with " + count(partners.size(), "clanmate")) + ".";
+		var submitted = raids.getRaids() == 0 ? "No raids yet."
+			: count(raids.getRaids(), "raid") + (partners.isEmpty() ? "" : " with " + count(partners.size(), "clanmate")) + ".";
 		return new RaidHistory(submitted + "\n" + SUBMIT_RAIDS, partners);
 	}
 

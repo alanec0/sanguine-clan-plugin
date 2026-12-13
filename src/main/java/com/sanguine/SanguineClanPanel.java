@@ -222,7 +222,7 @@ class SanguineClanPanel extends PluginPanel
 			addOverview(overview, model);
 		}
 		clanTab.setText(tabTitle("Clan", overview == null ? 0 : overview.getBounties().size()));
-		setHistory(overview);
+		setHistory(overview, model.getCollapsed());
 
 		if (model.isStaff())
 		{
@@ -269,7 +269,7 @@ class SanguineClanPanel extends PluginPanel
 		}
 
 		var collapsed = model.getCollapsed();
-		if (open("Slayer task", header("Slayer task"), collapsed))
+		if (open(clan, "Slayer task", header("Slayer task"), collapsed))
 		{
 			// the task, the notes and the button share one block
 			var slayer = overview.getSlayerTask() != null ? card(overview.getSlayerTask()) : block();
@@ -289,7 +289,7 @@ class SanguineClanPanel extends PluginPanel
 			clan.add(slayer);
 		}
 
-		if (open("Bounties", header("Bounties", overview.getBounties().size()), collapsed))
+		if (open(clan, "Bounties", header("Bounties", overview.getBounties().size()), collapsed))
 		{
 			overview.getBounties().forEach(bounty -> clan.add(card(bounty)));
 			if (overview.getBounties().isEmpty())
@@ -298,7 +298,7 @@ class SanguineClanPanel extends PluginPanel
 			}
 		}
 
-		if (overview.getEvents() != null && open("Events", header("Events", overview.getEvents().size()), collapsed))
+		if (overview.getEvents() != null && open(clan, "Events", header("Events", overview.getEvents().size()), collapsed))
 		{
 			overview.getEvents().forEach(event -> clan.add(post(event)));
 			if (overview.getEvents().isEmpty())
@@ -306,34 +306,31 @@ class SanguineClanPanel extends PluginPanel
 				clan.add(wrapped("No events running.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			}
 		}
-		if (!overview.getAnnouncements().isEmpty() && open("Announcements", header("Announcements"), collapsed))
+		if (!overview.getAnnouncements().isEmpty() && open(clan, "Announcements", header("Announcements"), collapsed))
 		{
 			overview.getAnnouncements().forEach(announcement -> clan.add(post(announcement)));
 		}
 	}
 
-	private void setHistory(MemberOverview overview)
+	private void setHistory(MemberOverview overview, Set<String> collapsed)
 	{
 		history.removeAll();
 		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null && overview.getRaids() == null)
 		{
-			history.add(wrapped("Your recent points, leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(wrapped("Your points, leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			return;
 		}
-		if (!overview.getRecentPoints().isEmpty())
+		if (!overview.getRecentPoints().isEmpty() && open(history, "Recent points", header("Recent points"), collapsed))
 		{
-			history.add(header("Recent points"));
 			overview.getRecentPoints().forEach(change -> history.add(post(change)));
 		}
-		if (overview.getLeaderboard() != null)
+		if (overview.getLeaderboard() != null && open(history, "Leaderboard", header("Leaderboard"), collapsed))
 		{
-			history.add(header("Leaderboard"));
 			history.add(post(overview.getLeaderboard()));
 		}
 		var raids = overview.getRaids();
-		if (raids != null)
+		if (raids != null && open(history, "Raided with", header("Raided with"), collapsed))
 		{
-			history.add(header("Raided with"));
 			history.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			raids.getPartners().forEach(partner -> history.add(post(partner)));
 		}
@@ -345,7 +342,7 @@ class SanguineClanPanel extends PluginPanel
 	 * @param title the name the collapsed state is stored under, whatever the header reads
 	 * @return whether the section is expanded, so its content should be added
 	 */
-	private boolean open(String title, JLabel header, Set<String> collapsed)
+	private boolean open(JPanel tab, String title, JLabel header, Set<String> collapsed)
 	{
 		var shown = !collapsed.contains(title);
 		var row = headerRow(header);
@@ -360,7 +357,7 @@ class SanguineClanPanel extends PluginPanel
 				onCollapse.accept(title);
 			}
 		});
-		clan.add(row);
+		tab.add(row);
 		return shown;
 	}
 

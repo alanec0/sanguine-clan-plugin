@@ -137,12 +137,12 @@ public class MemberOverviewTest
 			Fixtures.raidPartner("8", null, 1),
 			Fixtures.with(Fixtures.raidPartner("9", "Once", 1), "lastRaidAt", "2025-11-02T21:00:00.000Z"))).getRaids();
 
-		assertEquals("3 submitted raids with 2 clanmates.\nUse /submitraid in Discord after raids with clanmates for clan points.", raids.getSummary());
+		assertEquals("3 raids with 2 clanmates.\nSubmit raids with /submitraid in Discord for clan points.", raids.getSummary());
 		assertEquals(Arrays.asList("Raid Buddy", "Once"), raids.getPartners().stream().map(MemberOverview.Post::getTitle).collect(Collectors.toList()));
 		var buddy = raids.getPartners().get(0);
 		assertEquals(Integer.valueOf(HiscoreSkill.THEATRE_OF_BLOOD.getSpriteId()), buddy.getSprite());
-		assertEquals(Arrays.asList("2 raids together", "Last: Theatre of Blood, 5 Dec"), buddy.getDetails());
-		assertEquals(Arrays.asList("1 raid together", "Last: Theatre of Blood, 2 Nov 2025"), raids.getPartners().get(1).getDetails());
+		assertEquals(Arrays.asList("2 raids", "Last: Theatre of Blood, 5 Dec"), buddy.getDetails());
+		assertEquals(Arrays.asList("1 raid", "Last: Theatre of Blood, 2 Nov 2025"), raids.getPartners().get(1).getDetails());
 	}
 
 	@Test
@@ -151,7 +151,7 @@ public class MemberOverviewTest
 		var raids = withRaids(Fixtures.raids(0)).getRaids();
 
 		assertTrue(raids.getPartners().isEmpty());
-		assertEquals("No submitted raids yet.\nUse /submitraid in Discord after raids with clanmates for clan points.", raids.getSummary());
+		assertEquals("No raids yet.\nSubmit raids with /submitraid in Discord for clan points.", raids.getSummary());
 		// no answer from the API: nothing to show
 		assertNull(withRaids(null).getRaids());
 	}

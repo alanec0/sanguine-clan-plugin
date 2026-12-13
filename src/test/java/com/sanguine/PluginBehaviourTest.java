@@ -1209,6 +1209,34 @@ public class PluginBehaviourTest
 		verify(config).collapsedSections("");
 	}
 
+	@Test
+	public void theHistorySectionsHideUnderTheirHeadersToo() throws Exception
+	{
+		logIn();
+		var data = Fixtures.memberDownload(null);
+		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null,
+			Fixtures.raids(2, Fixtures.raidPartner("7", "Raid Buddy", 2))));
+		var open = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("Raided with");
+		var collapsed = plugin.buildModel();
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
+			panel.setModel(open);
+			var tabs = tabsOf(panel);
+			views(tabs).select(tabs.get(1));
+			assertNotNull(labelWith(panel, "Raid Buddy"));
+			panel.setModel(collapsed);
+			assertNull(labelWith(panel, "Raid Buddy"));
+
+			var header = labelWith(panel, "Leaderboard").getParent();
+			header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+		});
+
+		verify(config).collapsedSections("Leaderboard\nRaided with");
+	}
+
 	private static MemberData withEvents(ApiEvent... events)
 	{
 		var data = Fixtures.memberDownload(null);

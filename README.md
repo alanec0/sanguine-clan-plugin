@@ -37,20 +37,18 @@ you're on the mod team.
   one to open it in Discord.
 - **History tab:** your last ten point changes (how many points or clan points, when, and
   what each was for), the top ten of the clan's all-time points board with your own place
-  on it, and who you've raided with in raids submitted with `/submitraid` in Discord: one
-  card each, by the name they go by now, with how many raids you did together and the last
-  one's raid and date.
+  on it, and who you've raided with (from `/submitraid` in Discord): their current name,
+  raids together, and the last raid and date.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
-  points, slayer tasks, alts and how many raids you did together.
+  points, slayer tasks, alts and raids with you.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
-  (also one from the last day that you weren't logged in for), and when a new task is
-  free, and after a raid with a clanmate in sight, a reminder to submit it with
-  `/submitraid`. Only you see them.
+  (also one from the last day that you weren't logged in for), when a new task is free,
+  and a `/submitraid` reminder after a raid with a clanmate in sight. Only you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
-section (Slayer task, Bounties, Events and so on) to hide it; click again to bring it
+section (Slayer task, Bounties, Recent points and so on) to hide it; click again to bring it
 back. The plugin remembers which ones you've hidden.
 
 ## Staff tools

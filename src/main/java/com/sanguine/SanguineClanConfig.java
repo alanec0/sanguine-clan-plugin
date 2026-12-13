@@ -135,7 +135,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "raidSubmitNotice",
 		name = "Chat notice to submit raids",
-		description = "Chat message after a raid with clanmates, reminding you of /submitraid in Discord",
+		description = "Chat reminder to /submitraid after a raid with clanmates",
 		section = memberSection,
 		position = 3
 	)
