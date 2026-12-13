@@ -35,11 +35,11 @@ you're on the mod team.
 - **Announcements:** the start of the last few things staff posted in the Discord's
   announcements and events channels, and of the bot's posts about votes and events. Click
   one to open it in Discord.
-- **Raids:** who you've raided with in raids submitted with `/submitraid` in Discord, by the
-  name each goes by now, with how many raids you did together and when the last was.
 - **Points tab:** your last ten point changes (how many points or clan points, when, and
-  what each was for), and under them the top ten of the clan's all-time points board with
-  your own place on it.
+  what each was for), the top ten of the clan's all-time points board with your own place
+  on it, and who you've raided with in raids submitted with `/submitraid` in Discord: one
+  card each, by the name they go by now, with how many raids you did together and the last
+  one's raid and date.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
   points, slayer tasks, alts and how many raids you did together.

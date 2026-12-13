@@ -298,16 +298,6 @@ class SanguineClanPanel extends PluginPanel
 			}
 		}
 
-		var raids = overview.getRaids();
-		if (raids != null && open("Raids", header("Raids"), collapsed))
-		{
-			if (raids.getPartners() != null)
-			{
-				clan.add(post(raids.getPartners()));
-			}
-			clan.add(wrapped(raids.getNote(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
-		}
-
 		if (overview.getEvents() != null && open("Events", header("Events", overview.getEvents().size()), collapsed))
 		{
 			overview.getEvents().forEach(event -> clan.add(post(event)));
@@ -325,9 +315,9 @@ class SanguineClanPanel extends PluginPanel
 	private void setPoints(MemberOverview overview)
 	{
 		points.removeAll();
-		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null)
+		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null && overview.getRaids() == null)
 		{
-			points.add(wrapped("Your recent points and leaderboard spot show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			points.add(wrapped("Your recent points, leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			return;
 		}
 		if (!overview.getRecentPoints().isEmpty())
@@ -339,6 +329,13 @@ class SanguineClanPanel extends PluginPanel
 		{
 			points.add(header("Leaderboard"));
 			points.add(post(overview.getLeaderboard()));
+		}
+		var raids = overview.getRaids();
+		if (raids != null)
+		{
+			points.add(header("Raided with"));
+			points.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			raids.getPartners().forEach(partner -> points.add(post(partner)));
 		}
 	}
 

@@ -38,7 +38,6 @@ class MemberOverview
 	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
 	private static final int ANNOUNCEMENT_LENGTH = 120;
 	private static final int LEADERS = 10;
-	private static final int RAID_PARTNERS = 10;
 	private static final String SUBMIT_RAIDS = "Use /submitraid in Discord after raids with clanmates for clan points.";
 
 	@Value
@@ -176,9 +175,10 @@ class MemberOverview
 	@Value
 	static class RaidHistory
 	{
-		/** Partners still in the clan, most raids together first; null when there are none. */
-		Post partners;
-		String note;
+		/** How many raids they submitted and with how many clanmates, then where to submit more. */
+		String summary;
+		/** One per partner still in the clan, most raids together first. */
+		List<Post> partners;
 	}
 
 	/** Points and clan points; empty for a token that belongs to no member. */
@@ -278,16 +278,19 @@ class MemberOverview
 		{
 			return null;
 		}
-		var named = raids.getPartners().stream().filter(partner -> partner.getRsn() != null).collect(Collectors.toUnmodifiableList());
-		var shown = named.stream().limit(RAID_PARTNERS).map(partner ->
-		{
-			var last = instant(partner.getLastRaidAt());
-			return partner.getRsn() + ": " + count(partner.getRaids(), "raid") + (last == null ? "" : ", last " + day(last, now, zone));
-		});
-		var more = Stream.ofNullable(named.size() > RAID_PARTNERS ? "+" + (named.size() - RAID_PARTNERS) + " more. Look up a name to check." : null);
-		return new RaidHistory(
-			named.isEmpty() ? null : new Post("Raided with", null, Stream.concat(shown, more).collect(Collectors.toUnmodifiableList()), null),
-			(raids.getRaids() == 0 ? "No submitted raids yet. " : count(raids.getRaids(), "submitted raid") + ". ") + SUBMIT_RAIDS);
+		var partners = raids.getPartners().stream()
+			.filter(partner -> partner.getRsn() != null)
+			.map(partner ->
+			{
+				var last = instant(partner.getLastRaidAt());
+				return new Post(partner.getRsn(), sprite(partner.getLastRaidMetric()), List.of(
+					count(partner.getRaids(), "raid") + " together",
+					"Last: " + partner.getLastRaid() + (last == null ? "" : ", " + day(last, now, zone))), null);
+			})
+			.collect(Collectors.toUnmodifiableList());
+		var submitted = raids.getRaids() == 0 ? "No submitted raids yet."
+			: count(raids.getRaids(), "submitted raid") + (partners.isEmpty() ? "" : " with " + count(partners.size(), "clanmate")) + ".";
+		return new RaidHistory(submitted + "\n" + SUBMIT_RAIDS, partners);
 	}
 
 	private static List<Post> events(MemberData data, Instant now, ZoneId zone)

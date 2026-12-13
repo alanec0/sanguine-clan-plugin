@@ -18,7 +18,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -130,7 +129,7 @@ public class MemberOverviewTest
 	}
 
 	@Test
-	public void raidPartnersAreListedByNameWithTheirRaidsAndTheLastOne()
+	public void eachRaidPartnerIsACardWithTheirRaidsAndTheLastOne()
 	{
 		var raids = withRaids(Fixtures.raids(3,
 			Fixtures.raidPartner("7", "Raid Buddy", 2),
@@ -138,33 +137,22 @@ public class MemberOverviewTest
 			Fixtures.raidPartner("8", null, 1),
 			Fixtures.with(Fixtures.raidPartner("9", "Once", 1), "lastRaidAt", "2025-11-02T21:00:00.000Z"))).getRaids();
 
-		assertEquals("Raided with", raids.getPartners().getTitle());
-		assertEquals(Arrays.asList("Raid Buddy: 2 raids, last 5 Dec", "Once: 1 raid, last 2 Nov 2025"), raids.getPartners().getDetails());
-		assertEquals("3 submitted raids. Use /submitraid in Discord after raids with clanmates for clan points.", raids.getNote());
+		assertEquals("3 submitted raids with 2 clanmates.\nUse /submitraid in Discord after raids with clanmates for clan points.", raids.getSummary());
+		assertEquals(Arrays.asList("Raid Buddy", "Once"), raids.getPartners().stream().map(MemberOverview.Post::getTitle).collect(Collectors.toList()));
+		var buddy = raids.getPartners().get(0);
+		assertEquals(Integer.valueOf(HiscoreSkill.THEATRE_OF_BLOOD.getSpriteId()), buddy.getSprite());
+		assertEquals(Arrays.asList("2 raids together", "Last: Theatre of Blood, 5 Dec"), buddy.getDetails());
+		assertEquals(Arrays.asList("1 raid together", "Last: Theatre of Blood, 2 Nov 2025"), raids.getPartners().get(1).getDetails());
 	}
 
 	@Test
-	public void aLongListOfRaidPartnersShowsTheTopTenAndCountsTheRest()
-	{
-		var partners = IntStream.rangeClosed(1, 12)
-			.mapToObj(i -> Fixtures.raidPartner(String.valueOf(i), "Buddy " + i, 13 - i))
-			.toArray(ApiRaids.Partner[]::new);
-
-		var lines = withRaids(Fixtures.raids(40, partners)).getRaids().getPartners().getDetails();
-
-		assertEquals(11, lines.size());
-		assertEquals("Buddy 10: 3 raids, last 5 Dec", lines.get(9));
-		assertEquals("+2 more. Look up a name to check.", lines.get(10));
-	}
-
-	@Test
-	public void withNoRaidsTheSectionSaysWhereToSubmitThem()
+	public void withNoRaidsTheTabSaysWhereToSubmitThem()
 	{
 		var raids = withRaids(Fixtures.raids(0)).getRaids();
 
-		assertNull(raids.getPartners());
-		assertEquals("No submitted raids yet. Use /submitraid in Discord after raids with clanmates for clan points.", raids.getNote());
-		// no answer from the API: no section
+		assertTrue(raids.getPartners().isEmpty());
+		assertEquals("No submitted raids yet.\nUse /submitraid in Discord after raids with clanmates for clan points.", raids.getSummary());
+		// no answer from the API: nothing to show
 		assertNull(withRaids(null).getRaids());
 	}
 
