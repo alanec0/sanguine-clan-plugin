@@ -10,6 +10,7 @@ import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ClanData;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -251,7 +252,7 @@ public class MemberOverviewTest
 		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task from 16:00"),
 			waiting.getSlayerTask().getDetails());
 		assertEquals("A free new task is available", free.getSlayerTask().getDetails().get(1));
-		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend, a skip costs 3"), waiting.getSlayerNotes());
+		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend, a skip costs 3 clan points"), waiting.getSlayerNotes());
 	}
 
 	@Test
@@ -265,7 +266,7 @@ public class MemberOverviewTest
 		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null, null), overview.getTaskAction());
 		// a competition sells no skips, and the button says so
 		assertFalse(overview.getSkipOffer().isAvailable());
-		assertEquals("No skips sold in competitions", overview.getSkipOffer().label());
+		assertEquals("Buy skips (not sold in competitions)", overview.getSkipOffer().shownLabel());
 	}
 
 	@Test
@@ -274,10 +275,10 @@ public class MemberOverviewTest
 		var offer = overview(Fixtures.slayer(null)).getSkipOffer();
 
 		assertEquals(new MemberOverview.SkipOffer(3, 40, 2, 13, null), offer);
-		assertEquals("Buy skips (3 clan points each)", offer.label());
+		assertEquals("Buy skips (3 clan points each)", offer.shownLabel());
 		assertEquals("Buy 2 task skips for 6 clan points?\n"
 			+ "You have 40 clan points to spend and 2 skips. After this you would have 34 clan points to spend and 4 skips.\n"
-			+ "Your total clan points stay the same.", offer.confirmation(2));
+			+ "Your total earned clan points won't go down.", offer.confirmation(2));
 	}
 
 	@Test
@@ -287,9 +288,18 @@ public class MemberOverviewTest
 		var rich = with(Fixtures.slayer(null), "skipShop", new ApiSlayer.SkipShop(3, 4000));
 
 		assertFalse(overview(poor).getSkipOffer().isAvailable());
-		assertEquals("Buy skips: need 3 clan points", overview(poor).getSkipOffer().label());
-		assertEquals(Arrays.asList("No task in hand.", "4 tasks completed, 2 skips", "2 clan points to spend, a skip costs 3"), overview(poor).getSlayerNotes());
+		assertEquals("Buy skips (need 3 clan points)", overview(poor).getSkipOffer().shownLabel());
+		assertEquals(Arrays.asList("No task in hand.", "4 tasks completed, 2 skips", "2 clan points to spend, a skip costs 3 clan points"), overview(poor).getSlayerNotes());
 		assertEquals(25, overview(rich).getSkipOffer().getMost());
+	}
+
+	@Test
+	public void aPurchaseTheClanPointsNoLongerCoverSaysWhatItCostsAndWhatIsLeftToSpend()
+	{
+		assertEquals("The purchase costs 6 clan points and you have 2 clan points to spend. Nothing was bought.",
+			MemberOverview.purchaseNotice(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null, 2)));
+		assertEquals("Your clan points to spend changed and no longer cover the purchase. Nothing was bought.",
+			MemberOverview.purchaseNotice(SkipPurchase.of(SkipPurchase.Outcome.NOT_ENOUGH_POINTS)));
 	}
 
 	/**

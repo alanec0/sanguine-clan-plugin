@@ -65,9 +65,23 @@ class MemberOverview
 		String url;
 	}
 
+	/** A slayer button, kept on the panel and disabled with the reason while it cannot be pressed. */
+	interface SlayerButton<T extends SlayerButton<T>>
+	{
+		/** Why it cannot be pressed right now, short enough for the button; null when it can. */
+		String getUnavailable();
+
+		T withUnavailable(String unavailable);
+
+		default boolean isAvailable()
+		{
+			return getUnavailable() == null;
+		}
+	}
+
 	/** The button under the slayer task. */
 	@Value
-	static class TaskAction
+	static class TaskAction implements SlayerButton<TaskAction>
 	{
 		boolean skip;
 		String label;
@@ -75,14 +89,8 @@ class MemberOverview
 		String confirmation;
 		/** {@code assignedAt} of the task in hand, sent so the API replaces only that task; null with none. */
 		String replacing;
-		/** Why it cannot be pressed right now, shown on the disabled button; null when it can. */
 		@With
 		String unavailable;
-
-		boolean isAvailable()
-		{
-			return unavailable == null;
-		}
 
 		/** What the button says: the action, with the reason it is disabled when it is. */
 		String shownLabel()
@@ -93,7 +101,7 @@ class MemberOverview
 
 	/** The button that buys task skips with clan points. */
 	@Value
-	static class SkipOffer
+	static class SkipOffer implements SlayerButton<SkipOffer>
 	{
 		/** Clan points per skip, sent with the purchase so the API charges no other. */
 		int price;
@@ -101,23 +109,19 @@ class MemberOverview
 		int skips;
 		/** The most one purchase can buy: what the spendable clan points cover, and at most {@link #MAX_SKIPS_PER_PURCHASE}. */
 		int most;
-		/** Why no skip can be bought right now, short enough for the disabled button; null when one can. */
 		@With
 		String unavailable;
 
-		static SkipOffer unavailable(String why)
+		/** An offer with nothing on sale, for the reason given. */
+		static SkipOffer closed(String why)
 		{
 			return new SkipOffer(0, 0, 0, 0, why);
 		}
 
-		boolean isAvailable()
+		/** What the button says: the price, or the reason it is disabled when it is. */
+		String shownLabel()
 		{
-			return unavailable == null;
-		}
-
-		String label()
-		{
-			return isAvailable() ? "Buy skips (" + count(price, "clan point") + " each)" : unavailable;
+			return "Buy skips (" + (isAvailable() ? count(price, "clan point") + " each" : unavailable) + ")";
 		}
 
 		/** The confirmation for buying {@code quantity}, with what the member holds after it. */
@@ -128,7 +132,7 @@ class MemberOverview
 				+ "You have " + count(spendableClanPoints, "clan point") + " to spend and " + count(skips, "skip") + ". "
 				+ "After this you would have " + count(spendableClanPoints - cost, "clan point") + " to spend and "
 				+ count(skips + quantity, "skip") + ".\n"
-				+ "Your total clan points stay the same.";
+				+ "Your total earned clan points won't go down.";
 		}
 	}
 
@@ -404,7 +408,7 @@ class MemberOverview
 	private static String shopNote(ApiSlayer.SkipShop shop)
 	{
 		return shop == null ? null
-			: QuantityFormatter.formatNumber(shop.getSpendableClanPoints()) + " clan points to spend, a skip costs " + shop.getPrice();
+			: count(shop.getSpendableClanPoints(), "clan point") + " to spend, a skip costs " + count(shop.getPrice(), "clan point");
 	}
 
 	/** Available while skips are on sale and the member has the clan points for one; otherwise says why not. The API still decides. */
@@ -413,12 +417,12 @@ class MemberOverview
 		var shop = slayer.getSkipShop();
 		if (shop == null)
 		{
-			return SkipOffer.unavailable(slayer.getEvent().isCompetition() ? "No skips sold in competitions" : "Skips are not on sale");
+			return SkipOffer.closed(slayer.getEvent().isCompetition() ? "not sold in competitions" : "not on sale");
 		}
 		// a price of 0 would divide by zero; the cap still holds
 		var most = shop.getPrice() <= 0 ? MAX_SKIPS_PER_PURCHASE : Math.min(MAX_SKIPS_PER_PURCHASE, shop.getSpendableClanPoints() / shop.getPrice());
 		return new SkipOffer(shop.getPrice(), shop.getSpendableClanPoints(), slayer.getSkips(), most,
-			most < 1 ? "Buy skips: need " + count(shop.getPrice(), "clan point") : null);
+			most < 1 ? "need " + count(shop.getPrice(), "clan point") : null);
 	}
 
 	/** The message for a skip purchase: what was bought, or why nothing was. */
@@ -434,7 +438,10 @@ class MemberOverview
 				return "The skip price has changed" + (purchase.getPrice() == null ? "" : " to " + count(purchase.getPrice(), "clan point"))
 					+ ", so nothing was bought.";
 			case NOT_ENOUGH_POINTS:
-				return "Your clan points to spend changed and no longer cover the purchase. Nothing was bought.";
+				return purchase.getSpendableClanPoints() == null
+					? "Your clan points to spend changed and no longer cover the purchase. Nothing was bought."
+					: "The purchase costs " + count(purchase.getCost(), "clan point") + " and you have "
+						+ count(purchase.getSpendableClanPoints(), "clan point") + " to spend. Nothing was bought.";
 			case NO_POINTS_RECORD:
 				return "You have no points record yet. Ask a mod to look into it.";
 			case REFUSED:
@@ -486,7 +493,7 @@ class MemberOverview
 
 	private static String count(int number, String noun)
 	{
-		return number + " " + noun + (number == 1 ? "" : "s");
+		return QuantityFormatter.formatNumber(number) + " " + noun + (number == 1 ? "" : "s");
 	}
 
 	/** Null for a missing or unparseable time. */

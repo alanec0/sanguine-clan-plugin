@@ -6,8 +6,8 @@ import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
-import com.sanguine.api.SyncFailure;
 import com.sanguine.api.SkipPurchase;
+import com.sanguine.api.SyncFailure;
 import com.sanguine.api.TaskRoll;
 import java.awt.image.BufferedImage;
 import java.time.Clock;
@@ -492,15 +492,12 @@ public class SanguineClanPlugin extends Plugin
 	/** Asks the API for a slayer task: one request per button press, never on its own. */
 	void taskPressed(MemberOverview.TaskAction action)
 	{
-		forgetOtherAccount();
-		var credentials = credentials();
-		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
-		if (action.isAvailable() && !rollInFlight && !purchaseInFlight && taskOffered() && discordId != null)
+		var discordId = slayerRequestFor(action.isAvailable());
+		if (discordId != null)
 		{
 			rollInFlight = true;
-			taskNotice = null;
 			var sent = generation;
-			apiClient.rollSlayerTask(apiUrl(), credentials, discordId, action.isSkip(), action.getReplacing(),
+			apiClient.rollSlayerTask(apiUrl(), credentials(), discordId, action.isSkip(), action.getReplacing(),
 				roll -> clientThread.invoke(() -> taskRolled(sent, roll)));
 		}
 		publish();
@@ -508,42 +505,31 @@ public class SanguineClanPlugin extends Plugin
 
 	private void taskRolled(int sent, TaskRoll roll)
 	{
-		if (sent != generation)
+		slayerAnswered(sent, roll.getOutcome() == TaskRoll.Outcome.UNAUTHORIZED, () ->
 		{
-			return;
-		}
-		rollInFlight = false;
-		if (roll.getOutcome() == TaskRoll.Outcome.ROLLED)
-		{
-			// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
-			memberData = memberData.withSlayer(roll.getSlayer());
-			log.debug("Slayer task received");
-		}
-		else if (roll.getOutcome() == TaskRoll.Outcome.UNAUTHORIZED)
-		{
-			lastFailure = SyncFailure.UNAUTHORIZED;
-			dropRejectedData();
-		}
-		else
-		{
-			taskHeld = true;
-			taskNotice = MemberOverview.taskNotice(roll, clock.instant(), clock.getZone());
-		}
-		refresh();
+			if (roll.getOutcome() == TaskRoll.Outcome.ROLLED)
+			{
+				// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
+				memberData = memberData.withSlayer(roll.getSlayer());
+				log.debug("Slayer task received");
+			}
+			else
+			{
+				taskHeld = true;
+				taskNotice = MemberOverview.taskNotice(roll, clock.instant(), clock.getZone());
+			}
+		});
 	}
 
 	/** Asks the API to buy skips: one request per confirmed purchase, never on its own. */
 	void buySkipsPressed(MemberOverview.SkipOrder order)
 	{
-		forgetOtherAccount();
-		var credentials = credentials();
-		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
-		if (!rollInFlight && !purchaseInFlight && taskOffered() && discordId != null)
+		var discordId = slayerRequestFor(true);
+		if (discordId != null)
 		{
 			purchaseInFlight = true;
-			taskNotice = null;
 			var sent = generation;
-			apiClient.buySlayerSkips(apiUrl(), credentials, discordId, order.getQuantity(), order.getPrice(),
+			apiClient.buySlayerSkips(apiUrl(), credentials(), discordId, order.getQuantity(), order.getPrice(),
 				purchase -> clientThread.invoke(() -> skipsBought(sent, purchase)));
 		}
 		publish();
@@ -551,17 +537,7 @@ public class SanguineClanPlugin extends Plugin
 
 	private void skipsBought(int sent, SkipPurchase purchase)
 	{
-		if (sent != generation)
-		{
-			return;
-		}
-		purchaseInFlight = false;
-		if (purchase.getOutcome() == SkipPurchase.Outcome.UNAUTHORIZED)
-		{
-			lastFailure = SyncFailure.UNAUTHORIZED;
-			dropRejectedData();
-		}
-		else
+		slayerAnswered(sent, purchase.getOutcome() == SkipPurchase.Outcome.UNAUTHORIZED, () ->
 		{
 			if (purchase.getOutcome() == SkipPurchase.Outcome.BOUGHT)
 			{
@@ -577,6 +553,44 @@ public class SanguineClanPlugin extends Plugin
 				taskHeld = true;
 			}
 			taskNotice = MemberOverview.purchaseNotice(purchase);
+		});
+	}
+
+	/**
+	 * Readies a slayer request, task or purchase, if {@code wanted} and one can be sent now: none in
+	 * flight, and the login and data usable. Returns the member's Discord id to send it for, with the
+	 * last notice cleared; null when none can be sent.
+	 */
+	private String slayerRequestFor(boolean wanted)
+	{
+		forgetOtherAccount();
+		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
+		if (!wanted || rollInFlight || purchaseInFlight || !taskOffered() || discordId == null)
+		{
+			return null;
+		}
+		taskNotice = null;
+		return discordId;
+	}
+
+	/** Takes the answer to a slayer request, unless it is for data since forgotten: a rejected token drops the data, any other answer goes to {@code onAnswer}. */
+	private void slayerAnswered(int sent, boolean unauthorized, Runnable onAnswer)
+	{
+		if (sent != generation)
+		{
+			return;
+		}
+		// only one slayer request is in flight at a time, and this was it
+		rollInFlight = false;
+		purchaseInFlight = false;
+		if (unauthorized)
+		{
+			lastFailure = SyncFailure.UNAUTHORIZED;
+			dropRejectedData();
+		}
+		else
+		{
+			onAnswer.run();
 		}
 		refresh();
 	}
@@ -595,26 +609,20 @@ public class SanguineClanPlugin extends Plugin
 		return settingsProblem() != null ? "see above" : "updating...";
 	}
 
-	/** The task button as the panel shows it: disabled, with the reason, while no request can be sent. */
-	private MemberOverview.TaskAction taskAction(MemberOverview.TaskAction action)
+	/**
+	 * A slayer button as the panel shows it: disabled, with the reason, while it cannot send its
+	 * request. Left as it is while its own request is in flight, which the panel shows instead.
+	 *
+	 * @param otherBusy the reason while the other slayer button's request is in flight; null while it is not
+	 */
+	private <T extends MemberOverview.SlayerButton<T>> T asShown(T button, boolean ownInFlight, String otherBusy)
 	{
-		if (action == null || rollInFlight || !action.isAvailable())
+		if (button == null || ownInFlight || !button.isAvailable())
 		{
-			return action;
+			return button;
 		}
-		var blocked = purchaseInFlight ? "buying skips..." : slayerBlocked();
-		return blocked == null ? action : action.withUnavailable(blocked);
-	}
-
-	/** The skip button as the panel shows it: disabled, with the reason, while no purchase can be sent. */
-	private MemberOverview.SkipOffer skipOffer(MemberOverview.SkipOffer offer)
-	{
-		if (offer == null || purchaseInFlight || !offer.isAvailable())
-		{
-			return offer;
-		}
-		var blocked = rollInFlight ? "getting a task..." : slayerBlocked();
-		return blocked == null ? offer : offer.withUnavailable("Buy skips (" + blocked + ")");
+		var blocked = otherBusy != null ? otherBusy : slayerBlocked();
+		return blocked == null ? button : button.withUnavailable(blocked);
 	}
 
 	/** Whether the task button is offered: logged in, with a usable token, and the data not known to be stale. */
@@ -958,8 +966,8 @@ public class SanguineClanPlugin extends Plugin
 				.nextRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getNext())))
 				// the button stays during a request, to show that one is in flight
 				.overview(overview
-					.withTaskAction(taskAction(overview.getTaskAction()))
-					.withSkipOffer(skipOffer(overview.getSkipOffer())))
+					.withTaskAction(asShown(overview.getTaskAction(), rollInFlight, purchaseInFlight ? "buying skips..." : null))
+					.withSkipOffer(asShown(overview.getSkipOffer(), purchaseInFlight, rollInFlight ? "getting a task..." : null)))
 				.taskBusy(rollInFlight)
 				.purchaseBusy(purchaseInFlight)
 				.taskNotice(taskNotice);

@@ -658,8 +658,8 @@ public class ClanApiClientTest
 		server.enqueue(json("{}").setResponseCode(404));
 
 		assertEquals(SkipPurchase.of(SkipPurchase.Outcome.COMPETITION_ACTIVE), buy(server.url("/")));
-		assertEquals(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5), buy(server.url("/")));
-		assertEquals(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null), buy(server.url("/")));
+		assertEquals(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5, null), buy(server.url("/")));
+		assertEquals(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null, 2), buy(server.url("/")));
 		assertEquals(SkipPurchase.of(SkipPurchase.Outcome.NO_POINTS_RECORD), buy(server.url("/")));
 		assertEquals(SkipPurchase.Outcome.REFUSED, buy(server.url("/")).getOutcome());
 		assertEquals(SkipPurchase.Outcome.UNAUTHORIZED, buy(server.url("/")).getOutcome());

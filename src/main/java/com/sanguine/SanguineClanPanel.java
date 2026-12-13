@@ -12,6 +12,7 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.text.ParseException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -609,11 +610,11 @@ class SanguineClanPanel extends PluginPanel
 	/** Asks how many to buy, showing what that costs and leaves, before anything is sent. */
 	private JButton skipButton(MemberOverview.SkipOffer offer, boolean busy)
 	{
-		var button = new JButton(busy ? "Buying from the Slayer Master..." : offer.label());
+		var button = new JButton(busy ? "Buying from the Slayer Master..." : offer.shownLabel());
 		enableAction(button, !busy && offer.isAvailable());
 		button.setToolTipText(offer.isAvailable() || busy
 			? "Spends clan points on task skips through the clan API, as /slayer buy-skip does"
-			: offer.getUnavailable() + ". Skips are bought with the clan points you have to spend; your total clan points never go down.");
+			: "Your total earned clan points won't go down.");
 		button.addActionListener(e ->
 		{
 			var quantity = new JSpinner(new SpinnerNumberModel(1, 1, offer.getMost(), 1));
@@ -623,13 +624,32 @@ class SanguineClanPanel extends PluginPanel
 			choice.add(new JLabel("Skips to buy (up to " + offer.getMost() + "):"), BorderLayout.WEST);
 			choice.add(quantity, BorderLayout.CENTER);
 			if (JOptionPane.showConfirmDialog(this, new Object[]{choice, message}, "Buy task skips",
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION)
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION
+				&& committed(quantity))
 			{
 				// the price the member was shown, even if the panel has redrawn since
 				onBuySkips.accept(new MemberOverview.SkipOrder((Integer) quantity.getValue(), offer.getPrice()));
 			}
 		});
 		return button;
+	}
+
+	/**
+	 * Takes a number still being typed into the spinner, which it otherwise only does when focus
+	 * leaves it. False when the text is not a number it allows: nothing is bought then, rather
+	 * than a different number from the one on screen.
+	 */
+	private static boolean committed(JSpinner spinner)
+	{
+		try
+		{
+			spinner.commitEdit();
+			return true;
+		}
+		catch (ParseException e)
+		{
+			return false;
+		}
 	}
 
 	/** A slayer action button: clan red while it can be pressed, the plain grey while it cannot. */

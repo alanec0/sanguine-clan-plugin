@@ -298,7 +298,7 @@ public class ClanApiClient
 					// a 201 always carries what was bought and the standing after it
 					return slayer == null || !complete(slayer) || quantity == null || cost == null
 						? SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN)
-						: new SkipPurchase(SkipPurchase.Outcome.BOUGHT, slayer, quantity, cost, null);
+						: new SkipPurchase(SkipPurchase.Outcome.BOUGHT, slayer, quantity, cost, null, null);
 				}
 				case 401:
 					return SkipPurchase.of(SkipPurchase.Outcome.UNAUTHORIZED);
@@ -315,7 +315,9 @@ public class ClanApiClient
 						.findFirst()
 						.orElse(SkipPurchase.Outcome.REFUSED);
 					var cost = whole(refusal, "cost");
-					return new SkipPurchase(outcome, null, 0, cost == null ? 0 : cost, whole(refusal, "price"));
+					// the shortfall is shown only with both of its figures
+					var spendable = cost == null ? null : whole(refusal, "spendableClanPoints");
+					return new SkipPurchase(outcome, null, 0, cost == null ? 0 : cost, whole(refusal, "price"), spendable);
 				}
 				default:
 					log.debug("Clan API returned HTTP {} for a skip purchase", r.code());

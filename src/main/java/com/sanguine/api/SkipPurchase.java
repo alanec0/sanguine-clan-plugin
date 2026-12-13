@@ -36,9 +36,11 @@ public class SkipPurchase
 	int cost;
 	/** With {@link Outcome#PRICE_CHANGED}: the price per skip now; null otherwise. */
 	Integer price;
+	/** With {@link Outcome#NOT_ENOUGH_POINTS}: the clan points the member has to spend, sent only with {@link #cost}; null otherwise. */
+	Integer spendableClanPoints;
 
 	public static SkipPurchase of(Outcome outcome)
 	{
-		return new SkipPurchase(outcome, null, 0, 0, null);
+		return new SkipPurchase(outcome, null, 0, 0, null, null);
 	}
 }

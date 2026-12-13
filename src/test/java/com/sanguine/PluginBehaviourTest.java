@@ -1488,14 +1488,14 @@ public class PluginBehaviourTest
 	private static SkipPurchase bought()
 	{
 		var after = Fixtures.with(Fixtures.slayer(null), "skips", 4, "skipShop", new ApiSlayer.SkipShop(3, 34));
-		return new SkipPurchase(SkipPurchase.Outcome.BOUGHT, after, 2, 6, null);
+		return new SkipPurchase(SkipPurchase.Outcome.BOUGHT, after, 2, 6, null, null);
 	}
 
 	@Test
 	public void buyingSkipsSendsOneRequestAtTheShownPriceAndShowsTheStandingItIsAnsweredWith()
 	{
 		logInToSlayer(null);
-		assertEquals("Buy skips (3 clan points each)", plugin.buildModel().getOverview().getSkipOffer().label());
+		assertEquals("Buy skips (3 clan points each)", plugin.buildModel().getOverview().getSkipOffer().shownLabel());
 
 		buy(2);
 		// a second press while the first is on its way, and a task request, which waits for it
@@ -1515,7 +1515,7 @@ public class PluginBehaviourTest
 		var model = plugin.buildModel();
 		assertFalse(model.isPurchaseBusy());
 		assertEquals("Bought 2 skips for 6 clan points.", model.getTaskNotice());
-		assertTrue(model.getOverview().getSlayerNotes().contains("34 clan points to spend, a skip costs 3"));
+		assertTrue(model.getOverview().getSlayerNotes().contains("34 clan points to spend, a skip costs 3 clan points"));
 		assertEquals(34, model.getOverview().getSkipOffer().getSpendableClanPoints());
 	}
 
@@ -1542,12 +1542,12 @@ public class PluginBehaviourTest
 		logInToSlayer(null);
 		buy(1);
 
-		onPurchaseAnswered.accept(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5));
+		onPurchaseAnswered.accept(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5, null));
 
 		var refused = plugin.buildModel();
 		assertEquals("The skip price has changed to 5 clan points, so nothing was bought.", refused.getTaskNotice());
 		// shown, but disabled until the download that follows
-		assertEquals("Buy skips (updating...)", refused.getOverview().getSkipOffer().label());
+		assertEquals("Buy skips (updating...)", refused.getOverview().getSkipOffer().shownLabel());
 		assertFalse(refused.getOverview().getSkipOffer().isAvailable());
 		buy(1);
 		assertEquals(1, purchaseRequests);
@@ -1558,13 +1558,13 @@ public class PluginBehaviourTest
 	{
 		logInToSlayer(null);
 		press(false);
-		assertEquals("Buy skips (getting a task...)", plugin.buildModel().getOverview().getSkipOffer().label());
+		assertEquals("Buy skips (getting a task...)", plugin.buildModel().getOverview().getSkipOffer().shownLabel());
 
 		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.ROLLED, Fixtures.slayer(Fixtures.task("Vorkath")), null));
 		assertTrue(plugin.buildModel().getOverview().getSkipOffer().isAvailable());
 
 		setGameState(GameState.LOGIN_SCREEN);
-		assertEquals("Buy skips (log in first)", plugin.buildModel().getOverview().getSkipOffer().label());
+		assertEquals("Buy skips (log in first)", plugin.buildModel().getOverview().getSkipOffer().shownLabel());
 		buy(1);
 		assertEquals(0, purchaseRequests);
 	}
