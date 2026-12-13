@@ -53,6 +53,15 @@ public class ClanApiClient
 		String replacing;
 	}
 
+	/** The body of POST /members/{id}/slayer/skip-purchases. */
+	@Value
+	private static class SkipPurchaseRequest
+	{
+		int quantity;
+		/** The price per skip the member agreed to, so the API charges no other. */
+		int price;
+	}
+
 	@Inject
 	ClanApiClient(OkHttpClient httpClient, Gson gson)
 	{
@@ -68,8 +77,8 @@ public class ClanApiClient
 	}
 
 	/**
-	 * Downloads everything a sync shows, one request after the other. The events, announcements
-	 * and point changes are optional: each is null when its request fails.
+	 * Downloads everything a sync shows, one request after the other. The events, announcements,
+	 * point changes, raids and monthly leaderboard are optional: each is null when its request fails.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -79,37 +88,26 @@ public class ClanApiClient
 		get(download, "me", body -> gson.fromJson(body, ApiMe.class), false, onFailure, me ->
 			get(download, "bounties", list("bounties", ApiBounty[].class, ClanApiClient::complete), false, onFailure, bounties ->
 				getSlayer(download, me, (slayer, slayerFailed) ->
-					getRank(download, me, rank ->
+					getOwn(download, me, "rank", object(ApiRank.class, ClanApiClient::complete), rank ->
 						fetchRecords(download, me.isStaff(), onFailure, records ->
 							getOptional(download, "events", list("events", ApiEvent[].class, ClanApiClient::complete), (events, eventsFailed) ->
 								getOptional(download, "announcements", list("announcements", ApiAnnouncement[].class, ClanApiClient::complete), (announcements, announcementsFailed) ->
-									getPointChanges(download, me, pointChanges ->
-										onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges))))))))));
+									getOwn(download, me, "points", list("changes", ApiPointChange[].class, ClanApiClient::complete), pointChanges ->
+										getOwn(download, me, "raids", object(ApiRaids.class, ClanApiClient::complete), raids ->
+											getOptional(download, "leaderboard?period=month", object(ApiMonthlyLeaderboard.class, ClanApiClient::complete), (monthly, monthlyFailed) ->
+												onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges, raids, monthly))))))))))));
 		return () -> download.getStopped().set(true);
 	}
 
-	/** Optional: null for a token that belongs to no member, and when the request fails. */
-	private void getRank(Download download, ApiMe me, Consumer<ApiRank> then)
+	/** Optional, one of the member's own resources: null for a token that belongs to no member, and when the request fails. */
+	private <T> void getOwn(Download download, ApiMe me, String resource, Function<JsonObject, T> read, Consumer<T> then)
 	{
 		if (me.getDiscordId() == null)
 		{
 			then.accept(null);
 			return;
 		}
-		get(download, "members/" + me.getDiscordId() + "/rank", object(ApiRank.class, ClanApiClient::complete), true,
-			failure -> then.accept(null), then);
-	}
-
-	/** Optional: null for a token that belongs to no member, and when the request fails. */
-	private void getPointChanges(Download download, ApiMe me, Consumer<List<ApiPointChange>> then)
-	{
-		if (me.getDiscordId() == null)
-		{
-			then.accept(null);
-			return;
-		}
-		get(download, "members/" + me.getDiscordId() + "/points", list("changes", ApiPointChange[].class, ClanApiClient::complete), true,
-			failure -> then.accept(null), then);
+		get(download, "members/" + me.getDiscordId() + "/" + resource, read, true, failure -> then.accept(null), then);
 	}
 
 	/** Optional: null when there is no standing, and when the request fails. */
@@ -244,6 +242,96 @@ public class ClanApiClient
 		}
 	}
 
+	/**
+	 * Buys the token's owner task skips with their spendable clan points. Sent at most once,
+	 * because a repeated request could buy them twice.
+	 *
+	 * @param price the price per skip the member was shown and agreed to; the API refuses any other
+	 */
+	public void buySlayerSkips(HttpUrl baseUrl, Credentials credentials, String discordId, int quantity, int price,
+		Consumer<SkipPurchase> onDone)
+	{
+		var request = request(baseUrl, credentials, "members/" + discordId + "/slayer/skip-purchases")
+			.post(RequestBody.create(JSON, gson.toJson(new SkipPurchaseRequest(quantity, price))))
+			.build();
+		onceOnlyClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan API request to buy slayer skips failed", e);
+				onDone.accept(SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN));
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				onDone.accept(purchaseOf(response));
+			}
+		});
+	}
+
+	private SkipPurchase purchaseOf(Response response)
+	{
+		try (var r = response)
+		{
+			switch (r.code())
+			{
+				case 201:
+				{
+					var body = gson.fromJson(r.body().charStream(), JsonObject.class);
+					var slayer = body == null ? null : gson.fromJson(body, ApiSlayer.class);
+					var bought = body == null || !body.has("bought") || !body.get("bought").isJsonObject() ? null : body.getAsJsonObject("bought");
+					var quantity = whole(bought, "quantity");
+					var cost = whole(bought, "cost");
+					// a 201 always carries what was bought and the standing after it
+					return slayer == null || !complete(slayer) || quantity == null || cost == null
+						? SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN)
+						: new SkipPurchase(SkipPurchase.Outcome.BOUGHT, slayer, quantity, cost, null, null);
+				}
+				case 401:
+					return SkipPurchase.of(SkipPurchase.Outcome.UNAUTHORIZED);
+				case 403:
+					return SkipPurchase.of(SkipPurchase.Outcome.NOT_ALLOWED);
+				case 404:
+					return SkipPurchase.of(SkipPurchase.Outcome.NO_EVENT);
+				case 409:
+				{
+					var refusal = gson.fromJson(r.body().charStream(), JsonObject.class);
+					var outcome = Stream.of(SkipPurchase.Outcome.COMPETITION_ACTIVE, SkipPurchase.Outcome.PRICE_CHANGED,
+							SkipPurchase.Outcome.NOT_ENOUGH_POINTS, SkipPurchase.Outcome.NO_POINTS_RECORD)
+						.filter(known -> known.name().equals(text(refusal, "reason")))
+						.findFirst()
+						.orElse(SkipPurchase.Outcome.REFUSED);
+					var cost = whole(refusal, "cost");
+					// the shortfall is shown only with both of its figures
+					var spendable = cost == null ? null : whole(refusal, "spendableClanPoints");
+					return new SkipPurchase(outcome, null, 0, cost == null ? 0 : cost, whole(refusal, "price"), spendable);
+				}
+				default:
+					log.debug("Clan API returned HTTP {} for a skip purchase", r.code());
+					return SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN);
+			}
+		}
+		catch (JsonParseException | IllegalStateException | ClassCastException e)
+		{
+			log.debug("Clan API response for a skip purchase could not be read", e);
+			return SkipPurchase.of(SkipPurchase.Outcome.UNKNOWN);
+		}
+	}
+
+	/** The whole number at {@code field}; null when there is none. */
+	private static Integer whole(JsonObject body, String field)
+	{
+		var value = body == null ? null : body.get(field);
+		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
+		{
+			return null;
+		}
+		var number = value.getAsDouble();
+		return number == Math.rint(number) ? (int) number : null;
+	}
+
 	/** The outcome named by the {@code reason} of a 409. */
 	private static TaskRoll.Outcome refusalOf(String reason)
 	{
@@ -324,6 +412,18 @@ public class ClanApiClient
 	private static boolean complete(ApiPointChange change)
 	{
 		return change.getDescription() != null;
+	}
+
+	private static boolean complete(ApiRaids raids)
+	{
+		return raids.getPartners() != null && raids.getSubmittableRaids() != null
+			&& raids.getPartners().stream().allMatch(partner -> partner != null && partner.getDiscordId() != null && partner.getLastRaid() != null);
+	}
+
+	private static boolean complete(ApiMonthlyLeaderboard monthly)
+	{
+		return monthly.getMonth() != null && monthly.getStandings() != null
+			&& monthly.getStandings().stream().allMatch(standing -> standing != null && standing.getDiscordId() != null && standing.getRsn() != null);
 	}
 
 	private static boolean complete(ApiKnownName name)
@@ -408,10 +508,17 @@ public class ClanApiClient
 		});
 	}
 
+	/** @param path under the API address, and an optional query after a {@code ?}, e.g. {@code leaderboard?period=month} */
 	private static Request.Builder request(HttpUrl baseUrl, Credentials credentials, String path)
 	{
+		var parts = path.split("\\?", 2);
+		var url = baseUrl.newBuilder().addPathSegments(parts[0]);
+		if (parts.length > 1)
+		{
+			url.encodedQuery(parts[1]);
+		}
 		return new Request.Builder()
-			.url(baseUrl.newBuilder().addPathSegments(path).build())
+			.url(url.build())
 			.header("Authorization", "Bearer " + credentials.getToken())
 			.header("X-Account-Name", credentials.getAccountName());
 	}

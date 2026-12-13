@@ -51,6 +51,9 @@ public class ClanApiClientTest
 		+ "\"postedAt\":\"2026-12-07T09:30:00.000Z\",\"text\":\"Raid night\\non Friday\",\"url\":\"https://discord.com/channels/9/30/100\"}]}";
 	private static final String POINTS = "{\"changes\":[{\"at\":\"2026-12-07T09:00:00.000Z\",\"points\":10,\"bucket\":\"clanPoints\","
 		+ "\"type\":\"BOUNTY\",\"description\":\"Bounty: Zulrah\",\"metric\":\"zulrah\"}]}";
+	private static final String RAIDS = "{\"raids\":3,\"submittableRaids\":[\"theatre_of_blood\"],\"submitUrl\":\"https://discord.com/channels/9/40\",\"partners\":["
+		+ "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"raids\":2,\"lastRaidAt\":\"2026-12-06T21:00:00.000Z\","
+		+ "\"lastRaid\":\"Theatre of Blood\",\"lastRaidMetric\":\"theatre_of_blood\"}]}";
 	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
 		+ "\"rankAbove\":{\"name\":\"Destroyer\",\"pointsNeeded\":25,\"progress\":0.5}}";
 	private static final String SLAYER = "{\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":true,\"endsAt\":\"2026-12-14T12:00:00.000Z\"},"
@@ -165,9 +168,9 @@ public class ClanApiClientTest
 		assertNull(profile.getExpectedRank());
 		assertTrue(data.getRecords().getNames().isEmpty());
 
-		assertEquals(8, server.getRequestCount());
+		assertEquals(10, server.getRequestCount());
 		for (var path : Arrays.asList("/me", "/bounties", "/members/2/slayer", "/members/2/rank", "/members", "/events", "/announcements",
-			"/members/2/points"))
+			"/members/2/points", "/members/2/raids", "/leaderboard?period=month"))
 		{
 			var request = server.takeRequest();
 			assertEquals(path, request.getPath());
@@ -234,6 +237,86 @@ public class ClanApiClientTest
 
 			assertEquals(1, data.getEvents().size());
 			assertNull(data.getPointChanges());
+		}
+	}
+
+	@Test
+	public void aMembersTokenAlsoDownloadsWhoTheyRaidedWith() throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
+		server.enqueue(json(EVENTS));
+		server.enqueue(json(ANNOUNCEMENTS));
+		server.enqueue(json(POINTS));
+		server.enqueue(json(RAIDS));
+
+		var raids = ((MemberData) fetch(server.url("/"))).getRaids();
+
+		assertEquals(3, raids.getRaids());
+		assertEquals(Arrays.asList("theatre_of_blood"), raids.getSubmittableRaids());
+		assertEquals("https://discord.com/channels/9/40", raids.getSubmitUrl());
+		var partner = raids.getPartners().get(0);
+		assertEquals("1", partner.getDiscordId());
+		assertEquals("Main One", partner.getRsn());
+		assertEquals(2, partner.getRaids());
+		assertEquals("2026-12-06T21:00:00.000Z", partner.getLastRaidAt());
+		assertEquals("Theatre of Blood", partner.getLastRaid());
+		assertEquals("theatre_of_blood", partner.getLastRaidMetric());
+	}
+
+	@Test
+	public void theDownloadEndsWithThisMonthsLeaderboard() throws Exception
+	{
+		var monthly = fetchWithMonthly(json("{\"month\":\"December\",\"standings\":[{\"discordId\":\"1\",\"rsn\":\"Main One\",\"points\":40}]}"));
+
+		assertEquals("December", monthly.getMonth());
+		var standing = monthly.getStandings().get(0);
+		assertEquals("1", standing.getDiscordId());
+		assertEquals("Main One", standing.getRsn());
+		assertEquals(40, standing.getPoints());
+	}
+
+	@Test
+	public void aMonthlyLeaderboardThatCannotBeHadOrLacksANameIsLeftOutOfTheDownload() throws Exception
+	{
+		assertNull(fetchWithMonthly(new MockResponse().setResponseCode(502)));
+		assertNull(fetchWithMonthly(json("{\"month\":\"December\",\"standings\":[{\"discordId\":\"1\",\"points\":40}]}")));
+	}
+
+	private ApiMonthlyLeaderboard fetchWithMonthly(MockResponse answer) throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
+		server.enqueue(json(EVENTS));
+		server.enqueue(json(ANNOUNCEMENTS));
+		server.enqueue(json(POINTS));
+		server.enqueue(json(RAIDS));
+		server.enqueue(answer);
+
+		var data = (MemberData) fetch(server.url("/"));
+		assertEquals(3, data.getRaids().getRaids());
+		return data.getMonthly();
+	}
+
+	@Test
+	public void raidsThatCannotBeHadOrLackWhatTheApiAlwaysSendsAreLeftOutOfTheDownload() throws Exception
+	{
+		for (var answer : Arrays.asList(
+			new MockResponse().setResponseCode(502),
+			json("{\"raids\":3,\"partners\":[]}"),
+			json("{\"raids\":3,\"submittableRaids\":[],\"partners\":[{\"rsn\":\"Main One\",\"raids\":2}]}")))
+		{
+			enqueueMemberPart(ME_MEMBER);
+			server.enqueue(json(PROFILES));
+			server.enqueue(json(EVENTS));
+			server.enqueue(json(ANNOUNCEMENTS));
+			server.enqueue(json(POINTS));
+			server.enqueue(answer);
+
+			var data = (MemberData) fetch(server.url("/"));
+
+			assertEquals(1, data.getPointChanges().size());
+			assertNull(data.getRaids());
 		}
 	}
 
@@ -320,7 +403,7 @@ public class ClanApiClientTest
 
 		assertNull(data.getSlayer());
 		assertNull(data.getRank());
-		assertEquals(5, server.getRequestCount());
+		assertEquals(6, server.getRequestCount());
 	}
 
 	@Test
@@ -353,9 +436,9 @@ public class ClanApiClientTest
 		assertTrue(renamed.isAlt());
 		assertEquals("Gone Away", data.getRosterCheck().getLeftClan().get(0).getRsn());
 
-		assertEquals(11, server.getRequestCount());
+		assertEquals(13, server.getRequestCount());
 		for (var path : Arrays.asList("/me", "/bounties", "/members/1/slayer", "/members/1/rank", "/members", "/known-names", "/approvals", "/roster-check",
-			"/events", "/announcements", "/members/1/points"))
+			"/events", "/announcements", "/members/1/points", "/members/1/raids", "/leaderboard?period=month"))
 		{
 			var request = server.takeRequest();
 			assertEquals("GET", request.getMethod());
@@ -611,6 +694,86 @@ public class ClanApiClientTest
 
 			assertEquals(answer.getStatus(), TaskRoll.Outcome.UNKNOWN, roll(server.url("/"), false).getOutcome());
 		}
+	}
+
+	/** What came of asking to buy two skips at 3 clan points each for member 2. */
+	private SkipPurchase buy(HttpUrl baseUrl) throws Exception
+	{
+		var result = new CompletableFuture<SkipPurchase>();
+		client.buySlayerSkips(baseUrl, CREDENTIALS, "2", 2, 3, result::complete);
+		return result.get(10, TimeUnit.SECONDS);
+	}
+
+	private static final String BOUGHT = "{\"bought\":{\"quantity\":2,\"cost\":6},"
+		+ "\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":false,\"endsAt\":null},"
+		+ "\"task\":null,\"tasksCompleted\":4,\"skips\":4,\"skipShop\":{\"price\":3,\"spendableClanPoints\":34}}";
+
+	@Test
+	public void skipsAreBoughtInOnePostAtTheAgreedPriceAndAnsweredWithTheStandingAfterIt() throws Exception
+	{
+		server.enqueue(json(BOUGHT).setResponseCode(201));
+
+		var bought = buy(server.url("/"));
+
+		assertEquals(SkipPurchase.Outcome.BOUGHT, bought.getOutcome());
+		assertEquals(2, bought.getQuantity());
+		assertEquals(6, bought.getCost());
+		assertEquals(4, bought.getSlayer().getSkips());
+		assertEquals(new ApiSlayer.SkipShop(3, 34), bought.getSlayer().getSkipShop());
+		var request = server.takeRequest();
+		assertEquals("POST", request.getMethod());
+		assertEquals("/members/2/slayer/skip-purchases", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertEquals("Main One", request.getHeader("X-Account-Name"));
+		assertEquals("{\"quantity\":2,\"price\":3}", request.getBody().readUtf8());
+	}
+
+	@Test
+	public void aPurchaseTheRulesRefuseCarriesTheReason() throws Exception
+	{
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"COMPETITION_ACTIVE\"}").setResponseCode(409));
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"PRICE_CHANGED\",\"price\":5}").setResponseCode(409));
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"NOT_ENOUGH_POINTS\",\"spendableClanPoints\":2,\"cost\":6}").setResponseCode(409));
+		server.enqueue(json("{\"error\":\"x\",\"reason\":\"NO_POINTS_RECORD\"}").setResponseCode(409));
+		server.enqueue(json("{\"reason\":\"SOMETHING_NEW\"}").setResponseCode(409));
+		server.enqueue(new MockResponse().setResponseCode(401));
+		server.enqueue(json("{}").setResponseCode(403));
+		server.enqueue(json("{}").setResponseCode(404));
+
+		assertEquals(SkipPurchase.of(SkipPurchase.Outcome.COMPETITION_ACTIVE), buy(server.url("/")));
+		assertEquals(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5, null), buy(server.url("/")));
+		assertEquals(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null, 2), buy(server.url("/")));
+		assertEquals(SkipPurchase.of(SkipPurchase.Outcome.NO_POINTS_RECORD), buy(server.url("/")));
+		assertEquals(SkipPurchase.Outcome.REFUSED, buy(server.url("/")).getOutcome());
+		assertEquals(SkipPurchase.Outcome.UNAUTHORIZED, buy(server.url("/")).getOutcome());
+		assertEquals(SkipPurchase.Outcome.NOT_ALLOWED, buy(server.url("/")).getOutcome());
+		assertEquals(SkipPurchase.Outcome.NO_EVENT, buy(server.url("/")).getOutcome());
+	}
+
+	@Test
+	public void aPurchaseAnswerThatCannotBeReadLeavesItUnknownWhetherSkipsWereBought() throws Exception
+	{
+		for (var answer : Arrays.asList(
+			new MockResponse().setResponseCode(500),
+			json("<html>gateway page</html>").setResponseCode(201),
+			json("{}").setResponseCode(201),
+			json(BOUGHT.replace("\"bought\":{\"quantity\":2,\"cost\":6},", "")).setResponseCode(201),
+			json("[]").setResponseCode(409)))
+		{
+			server.enqueue(answer);
+
+			assertEquals(answer.getStatus(), SkipPurchase.Outcome.UNKNOWN, buy(server.url("/")).getOutcome());
+		}
+	}
+
+	@Test
+	public void aPurchaseThatGotNoAnswerIsNotSentASecondTime() throws Exception
+	{
+		server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
+		server.enqueue(json(BOUGHT).setResponseCode(201));
+
+		assertEquals(SkipPurchase.Outcome.UNKNOWN, buy(server.url("/")).getOutcome());
+		assertEquals(1, server.getRequestCount());
 	}
 
 	@Test

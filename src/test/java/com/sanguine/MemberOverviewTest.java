@@ -6,10 +6,13 @@ import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiPointChange;
+import com.sanguine.api.ApiMonthlyLeaderboard;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ClanData;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -39,14 +42,16 @@ public class MemberOverviewTest
 	private static MemberOverview ranked(ApiRank rank)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null, null, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
 	public void theMembersOwnStandingIsTheirPointsAndHowFarTheNextRankIs()
 	{
 		var overview = ranked("Legend", "Myth", 50);
-		assertEquals(Arrays.asList(new MemberOverview.Stat("Points", "250"), new MemberOverview.Stat("Clan points", "40")), overview.getStats());
+		assertEquals(Arrays.asList("Drop points 250", "Clan points 40"),
+			overview.getStats().stream().map(stat -> stat.getLabel() + " " + stat.getValue()).collect(Collectors.toList()));
+		assertTrue(overview.getStats().stream().allMatch(stat -> stat.getDescription() != null));
 		assertEquals(new MemberOverview.Progress("Legend", "Myth", "50 to Myth", 50), overview.getProgress());
 		assertNull(overview.getRank());
 		// the top of the table has nothing to progress to
@@ -114,14 +119,51 @@ public class MemberOverviewTest
 	private static MemberOverview withNews(List<ApiEvent> events, List<ApiAnnouncement> announcements)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null, null, null), NOW, ZoneOffset.UTC);
+	}
+
+	private static MemberOverview withRaids(ApiRaids raids)
+	{
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, raids, null), NOW, ZoneOffset.UTC);
+	}
+
+	@Test
+	public void eachRaidPartnerIsACardWithTheirRaidsAndTheLastOne()
+	{
+		var raids = withRaids(Fixtures.raids(3,
+			Fixtures.raidPartner("7", "Raid Buddy", 2),
+			// left the clan: no name to show
+			Fixtures.raidPartner("8", null, 1),
+			Fixtures.with(Fixtures.raidPartner("9", "Once", 1), "lastRaidAt", "2025-11-02T21:00:00.000Z"))).getRaids();
+
+		assertEquals("3 raids with 2 clanmates.", raids.getSummary());
+		assertEquals(Arrays.asList("Raid Buddy", "Once"), raids.getPartners().stream().map(MemberOverview.Post::getTitle).collect(Collectors.toList()));
+		var buddy = raids.getPartners().get(0);
+		assertEquals(Integer.valueOf(HiscoreSkill.THEATRE_OF_BLOOD.getSpriteId()), buddy.getSprite());
+		assertEquals(Arrays.asList("2 raids", "Last: Theatre of Blood, 5 Dec"), buddy.getDetails());
+		assertEquals(Arrays.asList("1 raid", "Last: Theatre of Blood, 2 Nov 2025"), raids.getPartners().get(1).getDetails());
+	}
+
+	@Test
+	public void withNoRaidsTheTabSaysWhereToSubmitThem()
+	{
+		var raids = withRaids(Fixtures.raids(0)).getRaids();
+
+		assertTrue(raids.getPartners().isEmpty());
+		assertEquals("No raids yet.", raids.getSummary());
+		assertEquals(new MemberOverview.Post("/submitraid in #team-raid-submissions", null,
+			Arrays.asList("Clan points for raids with clanmates."), "https://discord.com/channels/9/40"), raids.getSubmit());
+		// no answer from the API: nothing to show
+		assertNull(withRaids(null).getRaids());
 	}
 
 	private static MemberOverview withPoints(ApiPointChange... changes)
 	{
 		var data = Fixtures.memberDownload(null);
 		return MemberOverview.of(
-			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes)), NOW, ZoneOffset.UTC);
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes), null, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -139,35 +181,55 @@ public class MemberOverviewTest
 	}
 
 	@Test
+	public void onlyTheFiveNewestPointChangesShow()
+	{
+		var changes = Stream.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+			.map(n -> Fixtures.pointChange("2026-12-07T09:00:00.000Z", 1, "points", "Drop " + n, null))
+			.toArray(ApiPointChange[]::new);
+
+		assertEquals(Arrays.asList("Drop 1", "Drop 2", "Drop 3", "Drop 4", "Drop 5"),
+			withPoints(changes).getRecentPoints().stream().map(post -> post.getDetails().get(0)).collect(Collectors.toList()));
+	}
+
+	@Test
 	public void thereAreNoPointChangesWhenTheApiCouldNotSay()
 	{
 		assertTrue(withNews(null, null).getRecentPoints().isEmpty());
 	}
 
 	@Test
-	public void theLeaderboardListsTheTopTenUnderTheMembersOwnPlaceAndMembersLevelOnPointsShareOne()
+	public void theMonthlyLeaderboardListsTheTopTenUnderTheMembersOwnPlaceAndMembersLevelOnPointsShareOne()
 	{
-		var others = Stream.of(5120, 900, 900, 300, 260, 259, 258, 257, 256, 255)
-			.map(points -> with(Fixtures.member("Has " + points, null), "points", points));
-		var members = Stream.concat(others, Stream.of(
-				with(Fixtures.member("Main One", null), "discordId", "1"),
-				with(Fixtures.member("No Record", null), "points", null)))
-			.collect(Collectors.toList());
-		var data = Fixtures.download(Fixtures.me("1"), Collections.emptyList(), null, new ClanData(members, Collections.emptyList(), null, null));
+		var standings = Stream.concat(
+				Stream.of(5120, 900, 900, 300, 260, 259, 258, 257, 256, 255).map(points -> Fixtures.standing("id" + points, "Has " + points, points)),
+				Stream.of(Fixtures.standing("1", "Main One", 10)))
+			.toArray(ApiMonthlyLeaderboard.Standing[]::new);
 
-		assertEquals(new MemberOverview.Post("You are #11 of 11", null,
+		assertEquals(new MemberOverview.Post("You are #11 of 11 in December", null,
 			Arrays.asList("1. Has 5120: 5,120", "2. Has 900: 900", "2. Has 900: 900", "4. Has 300: 300", "5. Has 260: 260",
 				"6. Has 259: 259", "7. Has 258: 258", "8. Has 257: 257", "9. Has 256: 256", "10. Has 255: 255"), null),
-			MemberOverview.of(data, NOW, ZoneOffset.UTC).getLeaderboard());
+			withMonthly("1", Fixtures.monthly(standings)));
 	}
 
 	@Test
-	public void aTokenThatBelongsToNoMemberHasNoPlaceOnTheLeaderboard()
+	public void aMemberWithNoPointsThisMonthStillSeesTheTop()
 	{
-		var shared = Fixtures.download(Fixtures.me(null), Collections.emptyList(), null,
-			new ClanData(Collections.singletonList(Fixtures.member("Main One", null)), Collections.emptyList(), null, null));
+		assertEquals(new MemberOverview.Post("No points yet in December", null, Arrays.asList("1. Has 40: 40"), null),
+			withMonthly("1", Fixtures.monthly(Fixtures.standing("2", "Has 40", 40))));
+	}
 
-		assertNull(MemberOverview.of(shared, NOW, ZoneOffset.UTC).getLeaderboard());
+	@Test
+	public void thereIsNoMonthlyLeaderboardForATokenThatBelongsToNoMemberOrWhenTheApiCouldNotSay()
+	{
+		assertNull(withMonthly(null, Fixtures.monthly(Fixtures.standing("2", "Has 40", 40))));
+		assertNull(withMonthly("1", null));
+	}
+
+	private static MemberOverview.Post withMonthly(String discordId, ApiMonthlyLeaderboard monthly)
+	{
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(new MemberData(Fixtures.me(discordId), data.getBounties(), null, false, null, data.getRecords(), null, null, null, null, monthly),
+			NOW, ZoneOffset.UTC).getLeaderboard();
 	}
 
 	@Test
@@ -224,10 +286,10 @@ public class MemberOverviewTest
 	@Test
 	public void aSlayerStandingThatCouldNotBeLoadedIsNotCalledNoEvent()
 	{
-		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null);
+		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null, null, null);
 
 		assertEquals(Collections.singletonList("No slayer event is running."), overview(null).getSlayerNotes());
-		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("could not be loaded"));
+		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("Couldn't load"));
 	}
 
 	@Test
@@ -251,18 +313,54 @@ public class MemberOverviewTest
 		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task from 16:00"),
 			waiting.getSlayerTask().getDetails());
 		assertEquals("A free new task is available", free.getSlayerTask().getDetails().get(1));
-		assertEquals(Collections.singletonList("4 tasks completed, 2 skips"), waiting.getSlayerNotes());
+		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend"), waiting.getSlayerNotes());
 	}
 
 	@Test
 	public void withoutATaskTheOverviewOffersOneAndSaysWhenACompetitionEnds()
 	{
-		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1));
+		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1, null));
 
 		assertNull(overview.getSlayerTask());
 		assertEquals(Arrays.asList("No task in hand.", "1 task completed, 1 skip", "Winter Slayer ends 14 Dec 12:00"), overview.getSlayerNotes());
 		// there is no task to lose, so nothing to ask before it is sent
-		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null), overview.getTaskAction());
+		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null, null), overview.getTaskAction());
+		// a competition sells no skips, and the button says so
+		assertFalse(overview.getSkipOffer().isAvailable());
+		assertEquals("Buy skips (not sold in competitions)", overview.getSkipOffer().shownLabel());
+	}
+
+	@Test
+	public void skipsAreOfferedUpToWhatTheSpendableClanPointsCoverAndTheQuestionSaysWhatTheyLeave()
+	{
+		var offer = overview(Fixtures.slayer(null)).getSkipOffer();
+
+		assertEquals(new MemberOverview.SkipOffer(3, 40, 2, 13, null), offer);
+		assertEquals("Buy skips (3 clan points each)", offer.shownLabel());
+		assertEquals("Buy 2 skips for 6 clan points?\n"
+			+ "After: 34 clan points to spend, 4 skips.\n"
+			+ "Your total earned clan points won't go down.", offer.confirmation(2));
+	}
+
+	@Test
+	public void withTooFewClanPointsToSpendTheButtonSaysWhatASkipCostsAndNoMoreAreSoldAtOnceThanTheCommandSells()
+	{
+		var poor = with(Fixtures.slayer(null), "skipShop", new ApiSlayer.SkipShop(3, 2));
+		var rich = with(Fixtures.slayer(null), "skipShop", new ApiSlayer.SkipShop(3, 4000));
+
+		assertFalse(overview(poor).getSkipOffer().isAvailable());
+		assertEquals("Buy skips (need 3 clan points)", overview(poor).getSkipOffer().shownLabel());
+		assertEquals(Arrays.asList("No task in hand.", "4 tasks completed, 2 skips", "2 clan points to spend"), overview(poor).getSlayerNotes());
+		assertEquals(25, overview(rich).getSkipOffer().getMost());
+	}
+
+	@Test
+	public void aPurchaseTheClanPointsNoLongerCoverSaysWhatItCostsAndWhatIsLeftToSpend()
+	{
+		assertEquals("Not enough clan points: costs 6, you have 2. Nothing bought.",
+			MemberOverview.purchaseNotice(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null, 2)));
+		assertEquals("Not enough clan points. Nothing bought.",
+			MemberOverview.purchaseNotice(SkipPurchase.of(SkipPurchase.Outcome.NOT_ENOUGH_POINTS)));
 	}
 
 	/**
@@ -284,20 +382,22 @@ public class MemberOverviewTest
 
 		assertTrue(two.isSkip());
 		assertEquals("Skip task", two.getLabel());
-		assertEquals("Skip Zulrah for a different task? This spends one of your 2 skips.", two.getConfirmation());
-		assertEquals("Skip Zulrah for a different task? This spends your last skip.", last.getConfirmation());
+		assertEquals("Skip Zulrah? Uses 1 of your 2 skips.", two.getConfirmation());
+		assertEquals("Skip Zulrah? Uses your last skip.", last.getConfirmation());
 		// which task the question was about, for the API to hold the answer to
 		assertEquals("2026-12-07T08:00:00.000Z", two.getReplacing());
 	}
 
 	@Test
-	public void withoutASkipThereIsNothingToAskForUnlessSkippingTheTaskIsFree()
+	public void withoutASkipTheButtonSaysSoUnlessSkippingTheTaskIsFree()
 	{
 		var gated = onZulrah(0, "skipIsFree", true);
 
-		assertNull(overview(onZulrah(0)).getTaskAction());
-		assertEquals(new MemberOverview.TaskAction(true, "Skip task (free)", "Skip Zulrah for a different task? Skipping this one costs no skip.",
-			"2026-12-07T08:00:00.000Z"),
+		// shown, disabled, with the reason
+		assertEquals("Skip task (no skips left)", overview(onZulrah(0)).getTaskAction().shownLabel());
+		assertFalse(overview(onZulrah(0)).getTaskAction().isAvailable());
+		assertEquals(new MemberOverview.TaskAction(true, "Skip task (free)", "Skip Zulrah? This one is free to skip.",
+			"2026-12-07T08:00:00.000Z", null),
 			overview(gated).getTaskAction());
 	}
 
@@ -308,23 +408,23 @@ public class MemberOverviewTest
 
 		assertFalse(action.isSkip());
 		assertEquals("Get a new task", action.getLabel());
-		assertEquals("Give up Zulrah for a new task? Your free new task is available, so this costs no skip.", action.getConfirmation());
+		assertEquals("Swap Zulrah for a free new task?", action.getConfirmation());
 		assertEquals("2026-12-07T08:00:00.000Z", action.getReplacing());
 	}
 
 	@Test
 	public void aRefusalSaysWhyAndWhenANewTaskIsFree()
 	{
-		assertEquals("You still have a task. A new task is free from 16:00.",
+		assertEquals("You still have a task. Free new task from 16:00.",
 			notice(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z")));
-		assertEquals("You have no skips left. A new task is free from 9 Dec 08:00.",
+		assertEquals("No skips left. Free new task from 9 Dec 08:00.",
 			notice(new TaskRoll(TaskRoll.Outcome.NO_SKIPS, null, "2026-12-09T08:00:00.000Z")));
 		assertEquals("You still have a task.", notice(TaskRoll.of(TaskRoll.Outcome.TASK_IN_HAND)));
-		assertEquals("You were given a task a moment ago.", notice(TaskRoll.of(TaskRoll.Outcome.ALREADY_ROLLED)));
-		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.TASK_CHANGED)).contains("nothing was changed"));
-		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.REFUSED)).contains("was not changed"));
+		assertEquals("You just got a task.", notice(TaskRoll.of(TaskRoll.Outcome.ALREADY_ROLLED)));
+		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.TASK_CHANGED)).contains("Nothing done"));
+		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.REFUSED)).contains("Task unchanged"));
 		assertEquals("No slayer event is running.", notice(TaskRoll.of(TaskRoll.Outcome.NO_EVENT)));
-		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.NOT_ALLOWED)).contains("hold a rank"));
+		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.NOT_ALLOWED)).contains("ranked members only"));
 		// no answer is not a no: the task may have changed
 		assertTrue(notice(TaskRoll.of(TaskRoll.Outcome.UNKNOWN)).contains("may or may not have changed"));
 	}

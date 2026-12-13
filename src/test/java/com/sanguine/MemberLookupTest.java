@@ -12,7 +12,7 @@ public class MemberLookupTest
 {
 	private static MemberLookup find(String query)
 	{
-		return MemberLookup.find(query, Fixtures.datedDirectory(), Fixtures.datedRoster(), TODAY);
+		return MemberLookup.find(query, Fixtures.datedDirectory(), Fixtures.datedRoster(), null, TODAY);
 	}
 
 	@Test
@@ -26,7 +26,7 @@ public class MemberLookupTest
 		assertEquals(Arrays.asList(
 			"Should be Legend",
 			"In game: Sage",
-			"Points: 250, clan points: 40",
+			"Drop points: 250, clan points: 40",
 			"Slayer tasks: 12",
 			"Alts: Active Alt, Second Alt",
 			"Joined Discord 2024-01-05",
@@ -44,7 +44,7 @@ public class MemberLookupTest
 		assertEquals(Arrays.asList(
 			"Should be Legend",
 			"Not in the in-game clan",
-			"Points: 250, clan points: 40",
+			"Drop points: 250, clan points: 40",
 			"Slayer tasks: 12",
 			"Other alts: Second Alt",
 			"Joined Discord 2024-01-05",
@@ -54,26 +54,41 @@ public class MemberLookupTest
 	@Test
 	public void theRankTheGameListsAnAccountUnderComesFirst()
 	{
-		assertEquals("Rank: Legend", MemberLookup.profile("Active Alt", Fixtures.datedDirectory(), "Legend").getDetails().get(0));
+		assertEquals("Rank: Legend", MemberLookup.profile("Active Alt", Fixtures.datedDirectory(), "Legend", null).getDetails().get(0));
 		// nothing the clan's records do not know is said of anyone else
-		assertTrue(MemberLookup.profile("Who Dis", Fixtures.datedDirectory(), "Legend").getDetails().isEmpty());
+		assertTrue(MemberLookup.profile("Who Dis", Fixtures.datedDirectory(), "Legend", null).getDetails().isEmpty());
 	}
 
 	@Test
 	public void aMemberSeesOnlyTheProfile()
 	{
-		var alt = MemberLookup.profile("Active_Alt", Fixtures.datedDirectory(), null);
+		var alt = MemberLookup.profile("Active_Alt", Fixtures.datedDirectory(), null, null);
 		assertEquals("Alt of Active Main", alt.getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), alt.getDetails());
+		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), alt.getDetails());
 
 		// nothing of what the records hold on a member or on anyone else
-		var owing = MemberLookup.profile("Quiet Main", Fixtures.datedDirectory(), null);
+		var owing = MemberLookup.profile("Quiet Main", Fixtures.datedDirectory(), null, null);
 		assertFalse(owing.isBlacklisted());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), owing.getDetails());
-		var outsider = MemberLookup.profile("Bad Egg", Fixtures.datedDirectory(), null);
+		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12"), owing.getDetails());
+		var outsider = MemberLookup.profile("Bad Egg", Fixtures.datedDirectory(), null, null);
 		assertEquals("Not a clan member", outsider.getSummary());
 		assertFalse(outsider.isBlacklisted());
 		assertTrue(outsider.getDetails().isEmpty());
+	}
+
+	@Test
+	public void aLookupSaysHowOftenTheMemberLookingRaidedWithTheNamesOwner()
+	{
+		var buddy = Fixtures.with(Fixtures.member("Raid Buddy", "Sage", "Buddy Alt"), "discordId", "7");
+		var directory = Fixtures.directory(Arrays.asList(buddy), Collections.emptyList());
+		var raids = Fixtures.raids(3, Fixtures.raidPartner("7", "Raid Buddy", 2));
+		var line = "Raids with you: 2, last Theatre of Blood";
+
+		// by an alt's name too: the raids are the owner's
+		assertTrue(MemberLookup.profile("Buddy Alt", directory, null, raids).getDetails().contains(line));
+		assertTrue(MemberLookup.find("Raid Buddy", directory, null, raids, TODAY).getDetails().contains(line));
+		assertTrue(MemberLookup.profile("Active Main", Fixtures.datedDirectory(), null, raids).getDetails().stream()
+			.noneMatch(detail -> detail.startsWith("Raids with you")));
 	}
 
 	@Test
@@ -103,7 +118,7 @@ public class MemberLookupTest
 	public void aStrangerIsNotInTheRecords()
 	{
 		// with no clan list to read, nothing is claimed about the in-game clan
-		var stranger = MemberLookup.find("Who Dis", Fixtures.datedDirectory(), null, TODAY);
+		var stranger = MemberLookup.find("Who Dis", Fixtures.datedDirectory(), null, null, TODAY);
 
 		assertEquals(Standing.UNKNOWN, stranger.getStanding());
 		assertEquals("Not in the clan records", stranger.getSummary());
@@ -113,6 +128,6 @@ public class MemberLookupTest
 	@Test
 	public void nothingIsClaimedBeforeTheDataArrives()
 	{
-		assertEquals("Clan data has not been downloaded yet", MemberLookup.profile("Anyone", null, null).getSummary());
+		assertEquals("Clan data has not been downloaded yet", MemberLookup.profile("Anyone", null, null, null).getSummary());
 	}
 }

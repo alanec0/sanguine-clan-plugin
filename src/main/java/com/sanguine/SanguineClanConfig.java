@@ -48,7 +48,7 @@ public interface SanguineClanConfig extends Config
 
 	@ConfigSection(
 		name = "Moderation",
-		description = "For clan staff. These settings do nothing without staff access.",
+		description = "Staff only. Does nothing without staff access.",
 		position = 2,
 		closedByDefault = true
 	)
@@ -71,8 +71,8 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "apiToken",
 		name = "API token",
-		description = "Your personal token, from /apitoken create in the clan Discord. While one is entered, the plugin contacts the clan API,"
-			+ " sending the token and the name of the account you are logged in to. Clear it to stop.",
+		description = "From /apitoken create in the clan Discord. While set, the plugin sends it and your logged-in"
+			+ " account name to the clan API. Clear it to stop.",
 		secret = true,
 		section = apiSection,
 		position = 2
@@ -99,7 +99,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "bountyNotice",
 		name = "Chat notice for bounties",
-		description = "Show a chat message, visible only to you, when a bounty opens, is open as you log in, or closes",
+		description = "Chat message when a bounty opens or closes, and on login while one is open",
 		section = memberSection,
 		position = 0
 	)
@@ -111,7 +111,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "freeTaskNotice",
 		name = "Chat notice for a free task",
-		description = "Show a chat message, visible only to you, when a new slayer task becomes free while you play",
+		description = "Chat message when a free new slayer task is available",
 		section = memberSection,
 		position = 1
 	)
@@ -123,7 +123,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "eventNotice",
 		name = "Chat notice for events",
-		description = "Show a chat message, visible only to you, when a clan event starts or a vote for one opens, or did in the last day",
+		description = "Chat message when a clan event starts or a vote opens (or did in the last day)",
 		section = memberSection,
 		position = 2
 	)
@@ -133,11 +133,23 @@ public interface SanguineClanConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "taskInfoBox",
-		name = "Slayer task infobox",
-		description = "Show your slayer task as an infobox on the game screen",
+		keyName = "raidSubmitNotice",
+		name = "Chat notice to submit raids",
+		description = "Chat reminder to /submitraid after a raid with clanmates",
 		section = memberSection,
 		position = 3
+	)
+	default boolean raidSubmitNotice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "taskInfoBox",
+		name = "Slayer task infobox",
+		description = "Show your slayer task as an infobox",
+		section = memberSection,
+		position = 4
 	)
 	default boolean taskInfoBox()
 	{
@@ -147,9 +159,9 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "bountyInfoBox",
 		name = "Bounty infobox",
-		description = "While a bounty is open, show an infobox on the game screen that lists the open bounties on hover",
+		description = "Infobox while a bounty is open. Hover to list them.",
 		section = memberSection,
-		position = 4
+		position = 5
 	)
 	default boolean bountyInfoBox()
 	{
@@ -159,10 +171,10 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "lookupMenu",
 		name = "Right-click lookup",
-		description = "Add \"Sanguine lookup\" to the right-click menu of player names in chat and the clan and friends lists."
-			+ " It shows a member's points, slayer tasks and alts; staff also see the clan's records.",
+		description = "Adds \"Sanguine lookup\" to player right-click menus in chat and the clan and friends lists."
+			+ " Shows points, slayer tasks, alts and raids with you. Staff also see clan records.",
 		section = memberSection,
-		position = 5
+		position = 6
 	)
 	default boolean lookupMenu()
 	{
@@ -174,7 +186,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = COLLAPSED_SECTIONS,
 		name = "Collapsed sections",
-		description = "The sections of the side panel that are hidden under their header, one per line",
+		description = "Collapsed side panel sections, one per line",
 		hidden = true
 	)
 	default String collapsedSections()
@@ -205,7 +217,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "guestNotice",
 		name = "Chat notice for guests",
-		description = "Show a chat message, visible only to you, when a guest joins the clan chat. Applicants count with the unknown and blacklisted.",
+		description = "Chat message when a guest joins the clan chat. Applicants count as unknown.",
 		section = moderationSection,
 		position = 2
 	)
@@ -217,8 +229,8 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "approvalNotice",
 		name = "Chat notice for work waiting",
-		description = "Show a chat message, visible only to you, when more applications or submissions are waiting on staff than before,"
-			+ " and for what is waiting as you log in",
+		description = "Chat message when new applications or submissions are waiting on staff,"
+			+ " and on login",
 		section = moderationSection,
 		position = 3
 	)
@@ -231,7 +243,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "inactiveDays",
 		name = "Quiet after (days)",
-		description = "List members in the in-game clan with nothing recorded for this many days. 0 turns the list off.",
+		description = "List clan members with no activity for this many days. 0 turns it off.",
 		section = moderationSection,
 		position = 4
 	)

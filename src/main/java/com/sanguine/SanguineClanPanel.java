@@ -12,15 +12,19 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.text.ParseException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicHTML;
@@ -56,7 +60,7 @@ class SanguineClanPanel extends PluginPanel
 	private final IconTextField lookupField = new IconTextField();
 	private final JPanel header;
 	private final JPanel clan = tabContent();
-	private final JPanel points = tabContent();
+	private final JPanel history = tabContent();
 	private final JPanel now = tabContent();
 	private final JPanel ranks = tabContent();
 	private final JPanel roster = tabContent();
@@ -69,6 +73,7 @@ class SanguineClanPanel extends PluginPanel
 	private final MaterialTab ranksTab;
 	private final MaterialTab rosterTab;
 	private final Consumer<MemberOverview.TaskAction> onTask;
+	private final Consumer<MemberOverview.SkipOrder> onBuySkips;
 	private final Consumer<String> onCollapse;
 	private final SpriteManager spriteManager;
 
@@ -78,12 +83,14 @@ class SanguineClanPanel extends PluginPanel
 	/**
 	 * @param onLookup receives the name entered in the lookup field; empty when it is cleared
 	 * @param onTask receives the task action once the member has pressed and confirmed it
+	 * @param onBuySkips receives a skip purchase once the member has chosen how many and confirmed it
 	 * @param onCollapse receives the title of a section of the member view whose header was clicked
 	 */
-	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask, Consumer<String> onCollapse,
-		SpriteManager spriteManager)
+	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask,
+		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, SpriteManager spriteManager)
 	{
 		this.onTask = onTask;
+		this.onBuySkips = onBuySkips;
 		this.onCollapse = onCollapse;
 		this.spriteManager = spriteManager;
 		setLayout(new BorderLayout(0, 8));
@@ -103,14 +110,14 @@ class SanguineClanPanel extends PluginPanel
 
 		var refresh = new JButton("Refresh");
 		refresh.setFocusable(false);
-		refresh.setToolTipText("Download from the clan API again (at most once a minute)");
+		refresh.setToolTipText("Refresh (at most once a minute)");
 		refresh.addActionListener(e -> onRefresh.run());
 
 		lookupField.setIcon(IconTextField.Icon.SEARCH);
 		lookupField.setPreferredSize(new Dimension(PluginPanel.PANEL_WIDTH - 20, 30));
 		lookupField.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		lookupField.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
-		lookupField.setToolTipText("Type an in-game name and press Enter to look a clan member up");
+		lookupField.setToolTipText("Enter an in-game name to look up");
 		lookupField.addActionListener(e ->
 		{
 			showLookup();
@@ -145,7 +152,7 @@ class SanguineClanPanel extends PluginPanel
 		staff.add(staffDisplay, BorderLayout.CENTER);
 
 		clanTab = tab(views, "Clan", clan);
-		tab(views, "Points", points);
+		tab(views, "History", history);
 		staffTab = tab(views, "Staff", staff);
 		nowTab = tab(staffTabs, "Now", now);
 		ranksTab = tab(staffTabs, "Ranks", ranks);
@@ -208,14 +215,14 @@ class SanguineClanPanel extends PluginPanel
 		var overview = model.getOverview();
 		if (overview == null)
 		{
-			clan.add(wrapped("Your slayer task and the clan's bounties show here once they are downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			clan.add(wrapped("Your slayer task and bounties show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 		}
 		else
 		{
 			addOverview(overview, model);
 		}
 		clanTab.setText(tabTitle("Clan", overview == null ? 0 : overview.getBounties().size()));
-		setPoints(overview);
+		setHistory(overview, model.getCollapsed());
 
 		if (model.isStaff())
 		{
@@ -262,7 +269,7 @@ class SanguineClanPanel extends PluginPanel
 		}
 
 		var collapsed = model.getCollapsed();
-		if (open("Slayer task", header("Slayer task"), collapsed))
+		if (open(clan, "Slayer task", header("Slayer task"), collapsed))
 		{
 			// the task, the notes and the button share one block
 			var slayer = overview.getSlayerTask() != null ? card(overview.getSlayerTask()) : block();
@@ -275,10 +282,14 @@ class SanguineClanPanel extends PluginPanel
 			{
 				slayer.add(taskButton(overview.getTaskAction(), model.isTaskBusy()));
 			}
+			if (overview.getSkipOffer() != null)
+			{
+				slayer.add(skipButton(overview.getSkipOffer(), model.isPurchaseBusy()));
+			}
 			clan.add(slayer);
 		}
 
-		if (open("Bounties", header("Bounties", overview.getBounties().size()), collapsed))
+		if (open(clan, "Bounties", header("Bounties", overview.getBounties().size()), collapsed))
 		{
 			overview.getBounties().forEach(bounty -> clan.add(card(bounty)));
 			if (overview.getBounties().isEmpty())
@@ -287,7 +298,7 @@ class SanguineClanPanel extends PluginPanel
 			}
 		}
 
-		if (overview.getEvents() != null && open("Events", header("Events", overview.getEvents().size()), collapsed))
+		if (overview.getEvents() != null && open(clan, "Events", header("Events", overview.getEvents().size()), collapsed))
 		{
 			overview.getEvents().forEach(event -> clan.add(post(event)));
 			if (overview.getEvents().isEmpty())
@@ -295,29 +306,34 @@ class SanguineClanPanel extends PluginPanel
 				clan.add(wrapped("No events running.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			}
 		}
-		if (!overview.getAnnouncements().isEmpty() && open("Announcements", header("Announcements"), collapsed))
+		if (!overview.getAnnouncements().isEmpty() && open(clan, "Announcements", header("Announcements"), collapsed))
 		{
 			overview.getAnnouncements().forEach(announcement -> clan.add(post(announcement)));
 		}
 	}
 
-	private void setPoints(MemberOverview overview)
+	private void setHistory(MemberOverview overview, Set<String> collapsed)
 	{
-		points.removeAll();
-		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null)
+		history.removeAll();
+		if (overview == null || overview.getRecentPoints().isEmpty() && overview.getLeaderboard() == null && overview.getRaids() == null)
 		{
-			points.add(wrapped("Your recent points and your place on the clan's leaderboard show here.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(wrapped("Your points, monthly leaderboard spot and raid partners show here once downloaded.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 			return;
 		}
-		if (!overview.getRecentPoints().isEmpty())
+		if (!overview.getRecentPoints().isEmpty() && open(history, "Recent points", header("Recent points"), collapsed))
 		{
-			points.add(header("Recent points"));
-			overview.getRecentPoints().forEach(change -> points.add(post(change)));
+			overview.getRecentPoints().forEach(change -> history.add(post(change)));
 		}
-		if (overview.getLeaderboard() != null)
+		if (overview.getLeaderboard() != null && open(history, "Monthly leaderboard", header("Monthly leaderboard"), collapsed))
 		{
-			points.add(header("Leaderboard"));
-			points.add(post(overview.getLeaderboard()));
+			history.add(post(overview.getLeaderboard()));
+		}
+		var raids = overview.getRaids();
+		if (raids != null && open(history, "Raided with", header("Raided with"), collapsed))
+		{
+			history.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(post(raids.getSubmit()));
+			raids.getPartners().forEach(partner -> history.add(post(partner)));
 		}
 	}
 
@@ -327,7 +343,7 @@ class SanguineClanPanel extends PluginPanel
 	 * @param title the name the collapsed state is stored under, whatever the header reads
 	 * @return whether the section is expanded, so its content should be added
 	 */
-	private boolean open(String title, JLabel header, Set<String> collapsed)
+	private boolean open(JPanel tab, String title, JLabel header, Set<String> collapsed)
 	{
 		var shown = !collapsed.contains(title);
 		var row = headerRow(header);
@@ -342,7 +358,7 @@ class SanguineClanPanel extends PluginPanel
 				onCollapse.accept(title);
 			}
 		});
-		clan.add(row);
+		tab.add(row);
 		return shown;
 	}
 
@@ -498,7 +514,7 @@ class SanguineClanPanel extends PluginPanel
 		}
 		var stale = days >= ROSTER_STALE_DAYS;
 		var age = days == 0 ? "less than a day old" : days == 1 ? "a day old" : days + " days old";
-		roster.add(wrapped("The clan API's newest roster is " + age + (stale ? ". It acts on none older than a week, so one needs uploading." : "."),
+		roster.add(wrapped("Newest uploaded roster is " + age + (stale ? ". Over a week old, needs a new upload." : "."),
 			stale ? ColorScheme.BRAND_ORANGE : ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 	}
 
@@ -507,8 +523,8 @@ class SanguineClanPanel extends PluginPanel
 		if (report.isUnchecked())
 		{
 			roster.add(header("Roster check"));
-			roster.add(wrapped("Could not be loaded. Until it is, accounts that changed name or left the clan are listed"
-				+ " as unrecorded or as not in the clan.", ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
+			roster.add(wrapped("Couldn't load. Name changes and leavers may show as unrecorded or not in the clan.",
+				ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
 		}
 
 		if (!report.getNameChanges().isEmpty())
@@ -520,7 +536,7 @@ class SanguineClanPanel extends PluginPanel
 				var command = change.command();
 				roster.add(row(change.getNewName(), recordedAs, ColorScheme.PROGRESS_INPROGRESS_COLOR,
 					command == null ? change.getNewName() : command,
-					command == null ? "Copy the new name, for their Discord nickname" : commandTip(command)));
+					command == null ? "Copy the new name for their Discord nickname" : commandTip(command)));
 			}
 		}
 
@@ -582,15 +598,9 @@ class SanguineClanPanel extends PluginPanel
 	/** Asks for confirmation first when the action gives up a task. */
 	private JButton taskButton(MemberOverview.TaskAction action, boolean busy)
 	{
-		var button = new JButton(busy ? "Asking the Slayer Master..." : action.getLabel());
-		button.setFocusable(false);
-		button.setEnabled(!busy);
-		if (!busy)
-		{
-			button.setBackground(DIM_SANGUINE_RED);
-			button.setForeground(Color.WHITE);
-		}
-		button.setToolTipText("Asks the clan API, which posts your new task in the clan Discord as /slayer does");
+		var button = new JButton(busy ? "Getting a task..." : action.shownLabel());
+		enableAction(button, !busy && action.isAvailable());
+		button.setToolTipText("Same as /slayer. Your new task is posted in the clan Discord.");
 		button.addActionListener(e ->
 		{
 			if (action.getConfirmation() == null || JOptionPane.showConfirmDialog(this, action.getConfirmation(), action.getLabel(),
@@ -603,6 +613,67 @@ class SanguineClanPanel extends PluginPanel
 		return button;
 	}
 
+	/** Asks how many to buy, showing what that costs and leaves, before anything is sent. */
+	private JButton skipButton(MemberOverview.SkipOffer offer, boolean busy)
+	{
+		var button = new JButton(busy ? "Buying..." : offer.shownLabel());
+		enableAction(button, !busy && offer.isAvailable());
+		button.setToolTipText("Same as /slayer buy-skip. Your total earned clan points won't go down.");
+		button.addActionListener(e ->
+		{
+			var quantity = new JSpinner(new SpinnerNumberModel(1, 1, offer.getMost(), 1));
+			var message = new JLabel(wrappedHtml(offer.confirmation(1)));
+			quantity.addChangeListener(change -> message.setText(wrappedHtml(offer.confirmation((Integer) quantity.getValue()))));
+			var choice = new JPanel(new BorderLayout(6, 0));
+			choice.add(new JLabel("Skips (max " + offer.getMost() + "):"), BorderLayout.WEST);
+			choice.add(quantity, BorderLayout.CENTER);
+			if (JOptionPane.showConfirmDialog(this, new Object[]{choice, message}, "Buy task skips",
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION
+				&& committed(quantity))
+			{
+				// the price the member was shown, even if the panel has redrawn since
+				onBuySkips.accept(new MemberOverview.SkipOrder((Integer) quantity.getValue(), offer.getPrice()));
+			}
+		});
+		return button;
+	}
+
+	/**
+	 * Takes a number still being typed into the spinner, which it otherwise only does when focus
+	 * leaves it. False when the text is not a number it allows: nothing is bought then, rather
+	 * than a different number from the one on screen.
+	 */
+	private static boolean committed(JSpinner spinner)
+	{
+		try
+		{
+			spinner.commitEdit();
+			return true;
+		}
+		catch (ParseException e)
+		{
+			return false;
+		}
+	}
+
+	/** A slayer action button: clan red while it can be pressed, the plain grey while it cannot. */
+	private static void enableAction(JButton button, boolean enabled)
+	{
+		button.setFocusable(false);
+		button.setEnabled(enabled);
+		if (enabled)
+		{
+			button.setBackground(DIM_SANGUINE_RED);
+			button.setForeground(Color.WHITE);
+		}
+	}
+
+	/** Lines of text wrapped to a readable width, for a dialog or a tooltip. */
+	private static String wrappedHtml(String text)
+	{
+		return "<html><div style='width: 220px'>" + text.replace("\n", "<br>") + "</div></html>";
+	}
+
 	/** Each value above its label, side by side. */
 	private static JPanel stats(List<MemberOverview.Stat> stats)
 	{
@@ -612,10 +683,13 @@ class SanguineClanPanel extends PluginPanel
 		{
 			var value = line(stat.getValue(), Color.WHITE);
 			value.setFont(FontManager.getRunescapeBoldFont());
+			var label = line(stat.getLabel(), ColorScheme.LIGHT_GRAY_COLOR);
 			var cell = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 			cell.setOpaque(false);
 			cell.add(value);
-			cell.add(line(stat.getLabel(), ColorScheme.LIGHT_GRAY_COLOR));
+			cell.add(label);
+			var description = wrappedHtml(stat.getDescription());
+			Stream.of(cell, value, label).forEach(part -> part.setToolTipText(description));
 			row.add(cell);
 		}
 		return row;

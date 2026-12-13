@@ -1,11 +1,13 @@
 package com.sanguine;
 
 import com.google.inject.Provides;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.SyncFailure;
 import com.sanguine.api.TaskRoll;
 import java.awt.image.BufferedImage;
@@ -39,6 +41,7 @@ import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanTitle;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -68,15 +71,15 @@ import net.runelite.client.util.Text;
 import okhttp3.HttpUrl;
 
 /**
- * A side panel with a clan member's standing, slayer task, bounties and events, and for staff a
+ * A side panel with a clan member's standing, slayer task, bounties, raid partners and events, and for staff a
  * comparison of the in-game clan with the clan's records. It talks only to the clan API and
  * never acts in the game.
  */
 @Slf4j
 @PluginDescriptor(
 	name = "Sanguine Clan",
-	description = "Your Sanguine slayer task, the clan's bounties and member lookups, with rank and guest checks for staff",
-	tags = {"clan", "slayer", "bounty", "rank", "guest", "lookup", "discord", "sanguine"}
+	description = "Your Sanguine slayer task, the clan's bounties, your raid partners and member lookups, with rank and guest checks for staff",
+	tags = {"clan", "slayer", "bounty", "raid", "rank", "guest", "lookup", "discord", "sanguine"}
 )
 public class SanguineClanPlugin extends Plugin
 {
@@ -145,11 +148,14 @@ public class SanguineClanPlugin extends Plugin
 	private boolean syncWanted;
 
 	private boolean rollInFlight;
+	private boolean purchaseInFlight;
 	// why the last task request got no task
 	private String taskNotice;
 	// set when a task request got no task: the data is stale, so no task is offered until
 	// the next download, which does not wait for the interval
 	private boolean taskHeld;
+	// set when skips were bought: the download that follows shows the rest of what changed, and the notice stays through it
+	private boolean purchaseShown;
 
 	// set by compareRoster(); the roster is null when it cannot be compared, and rosterNote says why
 	private List<RosterMember> roster;
@@ -198,6 +204,7 @@ public class SanguineClanPlugin extends Plugin
 			() -> clientThread.invokeLater(this::refreshPressed),
 			name -> clientThread.invokeLater(() -> lookUp(name)),
 			action -> clientThread.invokeLater(() -> taskPressed(action)),
+			order -> clientThread.invokeLater(() -> buySkipsPressed(order)),
 			title -> clientThread.invokeLater(() -> toggleSection(title)),
 			spriteManager);
 		navigationButton = NavigationButton.builder()
@@ -324,6 +331,31 @@ public class SanguineClanPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		var raids = raids();
+		if (event.getType() == ChatMessageType.GAMEMESSAGE && config.raidSubmitNotice() && raids != null
+			&& client.getClanSettings() != null && !inAnotherClan()
+			&& RaidClear.isSubmittable(event.getMessage(), raids.getSubmittableRaids()) && clanmateNearby())
+		{
+			say("Sanguine: raided with clanmates? Use ", "/submitraid", " in " + MemberOverview.RAID_CHANNEL + " for clan points.");
+		}
+	}
+
+	/** Whether another member of the account's clan is in sight. */
+	private boolean clanmateNearby()
+	{
+		var self = client.getLocalPlayer();
+		return client.getTopLevelWorldView().players().stream().anyMatch(player -> player != self && player.isClanMember());
+	}
+
+	/** Who the member raided with; null before a download has said. */
+	private ApiRaids raids()
+	{
+		return memberData == null ? null : memberData.getRaids();
+	}
+
+	@Subscribe
 	public void onMenuEntryAdded(MenuEntryAdded event)
 	{
 		if ((event.getType() != MenuAction.CC_OP.getId() && event.getType() != MenuAction.CC_OP_LOW_PRIORITY.getId())
@@ -416,8 +448,8 @@ public class SanguineClanPlugin extends Plugin
 	private void startSync()
 	{
 		var credentials = credentials();
-		// not during a task request: the download could return first and show the old task
-		if (syncInFlight || rollInFlight || settingsProblem() != null || credentials == null)
+		// not during a task request or a purchase: the download could return first and show the old standing
+		if (syncInFlight || rollInFlight || purchaseInFlight || settingsProblem() != null || credentials == null)
 		{
 			return;
 		}
@@ -445,11 +477,12 @@ public class SanguineClanPlugin extends Plugin
 			consecutiveFailures = 0;
 			lastSync = clock.instant();
 			// a refusal stays visible through the download it triggered and is cleared by the next
-			if (!taskHeld)
+			if (!taskHeld && !purchaseShown)
 			{
 				taskNotice = null;
 			}
 			taskHeld = false;
+			purchaseShown = false;
 			memberData = data.keeping(memberData);
 			directory = new ClanDirectory(memberData.getRecords());
 			log.debug("Clan data downloaded, {} the staff records", isStaff() ? "with" : "without");
@@ -486,15 +519,12 @@ public class SanguineClanPlugin extends Plugin
 	/** Asks the API for a slayer task: one request per button press, never on its own. */
 	void taskPressed(MemberOverview.TaskAction action)
 	{
-		forgetOtherAccount();
-		var credentials = credentials();
-		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
-		if (!rollInFlight && taskOffered() && discordId != null)
+		var discordId = slayerRequestFor(action.isAvailable());
+		if (discordId != null)
 		{
 			rollInFlight = true;
-			taskNotice = null;
 			var sent = generation;
-			apiClient.rollSlayerTask(apiUrl(), credentials, discordId, action.isSkip(), action.getReplacing(),
+			apiClient.rollSlayerTask(apiUrl(), credentials(), discordId, action.isSkip(), action.getReplacing(),
 				roll -> clientThread.invoke(() -> taskRolled(sent, roll)));
 		}
 		publish();
@@ -502,28 +532,124 @@ public class SanguineClanPlugin extends Plugin
 
 	private void taskRolled(int sent, TaskRoll roll)
 	{
+		slayerAnswered(sent, roll.getOutcome() == TaskRoll.Outcome.UNAUTHORIZED, () ->
+		{
+			if (roll.getOutcome() == TaskRoll.Outcome.ROLLED)
+			{
+				// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
+				memberData = memberData.withSlayer(roll.getSlayer());
+				log.debug("Slayer task received");
+			}
+			else
+			{
+				taskHeld = true;
+				taskNotice = MemberOverview.taskNotice(roll, clock.instant(), clock.getZone());
+			}
+		});
+	}
+
+	/** Asks the API to buy skips: one request per confirmed purchase, never on its own. */
+	void buySkipsPressed(MemberOverview.SkipOrder order)
+	{
+		var discordId = slayerRequestFor(true);
+		if (discordId != null)
+		{
+			purchaseInFlight = true;
+			var sent = generation;
+			apiClient.buySlayerSkips(apiUrl(), credentials(), discordId, order.getQuantity(), order.getPrice(),
+				purchase -> clientThread.invoke(() -> skipsBought(sent, purchase)));
+		}
+		publish();
+	}
+
+	private void skipsBought(int sent, SkipPurchase purchase)
+	{
+		slayerAnswered(sent, purchase.getOutcome() == SkipPurchase.Outcome.UNAUTHORIZED, () ->
+		{
+			if (purchase.getOutcome() == SkipPurchase.Outcome.BOUGHT)
+			{
+				// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
+				memberData = memberData.withSlayer(purchase.getSlayer());
+				purchaseShown = true;
+				syncWanted = true;
+				log.debug("Slayer skips bought");
+			}
+			else
+			{
+				// what was downloaded offered a purchase the API would not make: download again before offering another
+				taskHeld = true;
+			}
+			taskNotice = MemberOverview.purchaseNotice(purchase);
+		});
+	}
+
+	/**
+	 * Readies a slayer request, task or purchase, if {@code wanted} and one can be sent now: none in
+	 * flight, and the login and data usable. Returns the member's Discord id to send it for, with the
+	 * last notice cleared; null when none can be sent.
+	 */
+	private String slayerRequestFor(boolean wanted)
+	{
+		forgetOtherAccount();
+		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
+		if (!wanted || rollInFlight || purchaseInFlight || !taskOffered() || discordId == null)
+		{
+			return null;
+		}
+		taskNotice = null;
+		return discordId;
+	}
+
+	/** Takes the answer to a slayer request, unless it is for data since forgotten: a rejected token drops the data, any other answer goes to {@code onAnswer}. */
+	private void slayerAnswered(int sent, boolean unauthorized, Runnable onAnswer)
+	{
 		if (sent != generation)
 		{
 			return;
 		}
+		// only one slayer request is in flight at a time, and this was it
 		rollInFlight = false;
-		if (roll.getOutcome() == TaskRoll.Outcome.ROLLED)
-		{
-			// memberData is unchanged since the request: no download runs during one, and forgetData() changes the generation
-			memberData = memberData.withSlayer(roll.getSlayer());
-			log.debug("Slayer task received");
-		}
-		else if (roll.getOutcome() == TaskRoll.Outcome.UNAUTHORIZED)
+		purchaseInFlight = false;
+		if (unauthorized)
 		{
 			lastFailure = SyncFailure.UNAUTHORIZED;
 			dropRejectedData();
 		}
 		else
 		{
-			taskHeld = true;
-			taskNotice = MemberOverview.taskNotice(roll, clock.instant(), clock.getZone());
+			onAnswer.run();
 		}
 		refresh();
+	}
+
+	/** Why neither slayer button can send a request right now; null when they can. */
+	private String slayerBlocked()
+	{
+		if (taskOffered())
+		{
+			return null;
+		}
+		if (credentials() == null)
+		{
+			return "log in first";
+		}
+		return settingsProblem() != null ? "see above" : "updating...";
+	}
+
+	/**
+	 * A slayer button as the panel shows it: disabled, with the reason, while it cannot send its
+	 * request. Left as it is while its own request is in flight, which the panel shows instead.
+	 *
+	 * @param otherBusy the reason while the other slayer button's request is in flight; null while it is not
+	 */
+	private <T extends MemberOverview.SlayerButton<T>> T asShown(T button, boolean ownInFlight, String otherBusy)
+	{
+		if (button == null || ownInFlight || !button.isAvailable())
+		{
+			return button;
+		}
+		var blocked = otherBusy != null ? otherBusy : slayerBlocked();
+		return blocked == null ? button : button.withUnavailable(blocked);
 	}
 
 	/** Whether the task button is offered: logged in, with a usable token, and the data not known to be stale. */
@@ -555,8 +681,10 @@ public class SanguineClanPlugin extends Plugin
 		syncInFlight = false;
 		syncWanted = false;
 		rollInFlight = false;
+		purchaseInFlight = false;
 		taskNotice = null;
 		taskHeld = false;
+		purchaseShown = false;
 		uploadInFlight = false;
 		lookupQuery = null;
 		awaitedTask = null;
@@ -589,19 +717,19 @@ public class SanguineClanPlugin extends Plugin
 		var token = config.apiToken().trim();
 		if (url == null)
 		{
-			return "The API address in the plugin settings is not a valid web address.";
+			return "API address in settings isn't a valid URL.";
 		}
 		if (!ClanApiClient.isSafeForToken(url))
 		{
-			return "The API address must start with https:// so the token is not sent unprotected.";
+			return "API address must start with https://.";
 		}
 		if (token.isEmpty())
 		{
-			return "Enter your API token in the plugin settings. Get one with /apitoken create in the clan Discord.";
+			return "Enter your API token in settings. Get one with /apitoken create in the clan Discord.";
 		}
 		if (!SENDABLE_TOKEN.matcher(token).matches())
 		{
-			return "The API token contains spaces or characters that cannot be sent.";
+			return "API token has spaces or invalid characters.";
 		}
 		return null;
 	}
@@ -760,7 +888,7 @@ public class SanguineClanPlugin extends Plugin
 			awaitedTask = null;
 			if (config.freeTaskNotice())
 			{
-				say("Sanguine slayer: a free new task is available in place of ", task.getBoss(), ".");
+				say("Sanguine slayer: free new task available to replace ", task.getBoss(), ".");
 			}
 		}
 	}
@@ -864,13 +992,16 @@ public class SanguineClanPlugin extends Plugin
 				.pointsRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getRank())))
 				.nextRankIcon(overview.getProgress() == null ? null : rankIcon(clanTitleNamed(overview.getProgress().getNext())))
 				// the button stays during a request, to show that one is in flight
-				.overview(rollInFlight || taskOffered() ? overview : overview.withTaskAction(null))
+				.overview(overview
+					.withTaskAction(asShown(overview.getTaskAction(), rollInFlight, purchaseInFlight ? "buying skips..." : null))
+					.withSkipOffer(asShown(overview.getSkipOffer(), purchaseInFlight, rollInFlight ? "getting a task..." : null)))
 				.taskBusy(rollInFlight)
+				.purchaseBusy(purchaseInFlight)
 				.taskNotice(taskNotice);
 		}
 		if (!isStaff())
 		{
-			return model.lookup(lookupQuery == null ? null : MemberLookup.profile(lookupQuery, directory, lookedUp == null ? null : lookedUp.getName())).build();
+			return model.lookup(lookupQuery == null ? null : MemberLookup.profile(lookupQuery, directory, lookedUp == null ? null : lookedUp.getName(), raids())).build();
 		}
 
 		var today = LocalDate.now(clock);
@@ -878,7 +1009,7 @@ public class SanguineClanPlugin extends Plugin
 		model.staff(true)
 			.dataLine(directory.getMembers().size() + " members, updated " + time(lastSync))
 			.uploadLine(uploadLine())
-			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, today))
+			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, raids(), today))
 			.approvals(directory.getApprovals())
 			.applicants(Applicant.find(directory, roster, guests))
 			.guests(guests)
@@ -964,7 +1095,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 		if (memberData == null && credentials() == null)
 		{
-			return "Log in to the game to download from the clan API.";
+			return "Log in to load clan data.";
 		}
 		if (syncInFlight)
 		{
@@ -977,12 +1108,11 @@ public class SanguineClanPlugin extends Plugin
 		switch (lastFailure)
 		{
 			case UNAUTHORIZED:
-				return "The clan API rejected the token. Check it in the plugin settings. A token only works on your own"
-					+ " main or a registered alt, and stops working when your main leaves the in-game clan.";
+				return "Token rejected. It only works on your main or a registered alt, while your main is in the clan.";
 			case NETWORK:
-				return "Could not reach the clan API. It will be tried again later.";
+				return "Couldn't reach the clan API. Retrying later.";
 			default:
-				return "The clan API returned an error. It will be tried again later.";
+				return "Clan API error. Retrying later.";
 		}
 	}
 
@@ -994,7 +1124,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 		if (uploadFailed)
 		{
-			return "The roster upload failed. It will be tried again later.";
+			return "Roster upload failed. Retrying later.";
 		}
 		return lastUploaded == null ? null : "Roster uploaded " + time(lastUploaded);
 	}
@@ -1038,11 +1168,11 @@ public class SanguineClanPlugin extends Plugin
 		var clan = client.getClanSettings();
 		if (clan == null)
 		{
-			return "This account is not in a clan, or the clan has not loaded yet.";
+			return "Not in a clan, or the clan hasn't loaded yet.";
 		}
 		if (inAnotherClan())
 		{
-			return "This account is in " + Text.toJagexName(clan.getName()) + ", not " + CLAN_NAME + ", so ranks are not compared.";
+			return "This account is in " + Text.toJagexName(clan.getName()) + ", not " + CLAN_NAME + ". Ranks not compared.";
 		}
 		return null;
 	}

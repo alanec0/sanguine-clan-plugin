@@ -23,9 +23,9 @@ you're on the mod team.
 - **Your account:** points, clan points and progress to your next rank.
 - **Slayer task:** the boss you're on, what counts, when your next free task is, tasks
   completed and skips.
-- **Slayer button:** get a task, get a new one or skip, same as `/slayer` in Discord. It
+- **Slayer buttons:** get a task, get a new one or skip, same as `/slayer` in Discord. It
   asks before replacing a task, and the new one still gets posted in the slayer channel.
-  Buying skips is Discord only.
+  Buy skips with clan points, same as `/slayer buy-skip`.
 - **Bounties:** every open bounty with the boss, reward, winners left, when it ends and
   what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
@@ -35,19 +35,20 @@ you're on the mod team.
 - **Announcements:** the start of the last few things staff posted in the Discord's
   announcements and events channels, and of the bot's posts about votes and events. Click
   one to open it in Discord.
-- **Points tab:** your last ten point changes (how many points or clan points, when, and
-  what each was for), and under them the top ten of the clan's all-time points board with
-  your own place on it.
+- **History tab:** your last five point changes (how many points or clan points, when, and
+  what each was for), the top ten on this month's points board with your own place on it,
+  and who you've raided with (from `/submitraid` in #team-raid-submissions, a click away):
+  their current name, raids together, and the last raid and date.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
-  points, slayer tasks and alts.
+  points, slayer tasks, alts and raids with you.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
-  (also one from the last day that you weren't logged in for), and when a new task is
-  free. Only you see them.
+  (also one from the last day that you weren't logged in for), when a new task is free,
+  and a `/submitraid` reminder after a raid with a clanmate in sight. Only you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
-section (Slayer task, Bounties, Events and so on) to hide it; click again to bring it
+section (Slayer task, Bounties, Recent points and so on) to hide it; click again to bring it
 back. The plugin remembers which ones you've hidden.
 
 ## Staff tools
@@ -106,10 +107,11 @@ Ranks and guests are only checked while you're on an account in Sanguine PvM.
 The plugin only talks to the clan's own API, and only once you've entered a token. It
 doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 
-- A sync is eight GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
-  `/members`, `/events`, `/announcements` and `/members/{id}/points`. It runs when you
-  log in and then every 10 minutes. You can change the interval, but it never syncs more
-  than once a minute, Refresh button included.
+- A sync is ten GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
+  `/members`, `/events`, `/announcements`, `/members/{id}/points`, `/members/{id}/raids` and
+  `/leaderboard?period=month`.
+  It runs when you log in and then every 10 minutes. You can change the interval, but it
+  never syncs more than once a minute, Refresh button included.
 - For staff a sync is three more GETs: `/known-names`, `/approvals` and `/roster-check`.
 - Every request has your token and the name of the account you're logged in to. Nothing
   else about you or your game is sent.
@@ -120,6 +122,9 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
   and it's never retried. If no answer comes back, the panel says your task may or may not
   have changed and waits for the next sync to find out. If you've picked up a different
   task in Discord since the panel last synced, nothing changes.
+- Buying skips sends one `POST /members/{id}/slayer/skip-purchases` per confirmed purchase,
+  with how many and the price you were shown, and it's never retried. If the price has
+  changed, nothing is bought.
 - Lookups and the guest check use what's already downloaded, so looking someone up or a
   guest joining sends nothing. The right-click option only opens the panel.
 - Clearing the token or turning the plugin off stops a sync in progress and clears what
@@ -148,6 +153,7 @@ uses it for its nightly roster report.
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
 | Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
+| Chat notice to submit raids | on | After a raid with a clanmate in sight. Sends nothing |
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |

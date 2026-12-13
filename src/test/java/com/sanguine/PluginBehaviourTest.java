@@ -5,6 +5,7 @@ import com.google.inject.Guice;
 import static com.sanguine.Fixtures.NOW;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
+import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.ClanData;
@@ -13,6 +14,7 @@ import com.sanguine.api.MemberData;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
 import com.sanguine.api.SyncFailure;
+import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.awt.Container;
 import java.awt.event.MouseEvent;
@@ -29,13 +31,17 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Player;
+import net.runelite.api.WorldView;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
@@ -43,6 +49,7 @@ import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -118,6 +125,8 @@ public class PluginBehaviourTest
 	private Consumer<SyncFailure> onDownloadFailed;
 	private int taskRequests;
 	private Consumer<TaskRoll> onTaskAnswered;
+	private int purchaseRequests;
+	private Consumer<SkipPurchase> onPurchaseAnswered;
 	private final List<RosterUpload> uploads = new ArrayList<>();
 	private Runnable onUploaded;
 	private Consumer<SyncFailure> onUploadFailed;
@@ -156,6 +165,12 @@ public class PluginBehaviourTest
 			onTaskAnswered = call.getArgument(5);
 			return null;
 		}).when(apiClient).rollSlayerTask(any(), any(), any(), anyBoolean(), any(), any());
+		doAnswer(call ->
+		{
+			purchaseRequests++;
+			onPurchaseAnswered = call.getArgument(5);
+			return null;
+		}).when(apiClient).buySlayerSkips(any(), any(), any(), anyInt(), anyInt(), any());
 		doAnswer(call ->
 		{
 			uploads.add(call.getArgument(2));
@@ -370,7 +385,7 @@ public class PluginBehaviourTest
 
 		after(Duration.ofSeconds(59));
 		assertEquals(1, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("Could not reach"));
+		assertTrue(plugin.buildModel().getNotice().contains("Couldn't reach"));
 
 		after(Duration.ofSeconds(1));
 		assertEquals(2, downloads);
@@ -384,7 +399,7 @@ public class PluginBehaviourTest
 
 		after(Duration.ofHours(5));
 		assertEquals(1, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("rejected the token"));
+		assertTrue(plugin.buildModel().getNotice().contains("Token rejected"));
 
 		changeSetting("apiToken");
 		assertEquals(2, downloads);
@@ -403,7 +418,7 @@ public class PluginBehaviourTest
 		assertFalse(model.isStaff());
 		assertNull(model.getDataLine());
 		assertNull(model.getOverview());
-		assertTrue(model.getNotice().contains("rejected the token"));
+		assertTrue(model.getNotice().contains("Token rejected"));
 	}
 
 	@Test
@@ -437,7 +452,7 @@ public class PluginBehaviourTest
 		onDownloadFailed.accept(SyncFailure.FORBIDDEN);
 
 		assertTrue(plugin.buildModel().isStaff());
-		assertTrue(plugin.buildModel().getNotice().contains("returned an error"));
+		assertTrue(plugin.buildModel().getNotice().contains("Clan API error"));
 		// and it is asked for again, as a rejected token is not
 		after(Duration.ofMinutes(1));
 		assertEquals(3, downloads);
@@ -486,7 +501,7 @@ public class PluginBehaviourTest
 		logIn();
 
 		assertEquals(2, downloads);
-		assertFalse(String.valueOf(plugin.buildModel().getNotice()).contains("rejected the token"));
+		assertFalse(String.valueOf(plugin.buildModel().getNotice()).contains("Token rejected"));
 	}
 
 	@Test
@@ -524,13 +539,13 @@ public class PluginBehaviourTest
 		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), Fixtures.slayer(Fixtures.task("Vorkath")), false, null, checked,
 			Arrays.asList(Fixtures.event("December Bingo", null, null, null)),
 			Arrays.asList(Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Raid night")),
-			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null))));
+			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null)), null, null));
 
 		after(Duration.ofMinutes(30));
 		var missed = new ClanData(
 			Arrays.asList(Fixtures.member("Main One", "Sage", "Alt One"), Fixtures.member("Gone Away", "Natural")),
 			RECORDS.getNames(), null, true, null, true);
-		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null));
+		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
@@ -549,10 +564,10 @@ public class PluginBehaviourTest
 		inClan("Sanguine PvM");
 		logIn();
 		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null,
-			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null));
+			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null, null, null));
 
 		var model = plugin.buildModel();
-		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("could not be loaded"));
+		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("Couldn't load"));
 		assertTrue(model.getRoster().isUnchecked());
 
 		// and once the API says there is none, that is what is shown
@@ -585,7 +600,7 @@ public class PluginBehaviourTest
 		// the API wants to know which account the token is used from
 		plugin.refreshPressed();
 		assertEquals(0, downloads);
-		assertEquals("Log in to the game to download from the clan API.", plugin.buildModel().getNotice());
+		assertEquals("Log in to load clan data.", plugin.buildModel().getNotice());
 
 		logIn();
 		plugin.refreshPressed();
@@ -596,7 +611,7 @@ public class PluginBehaviourTest
 		plugin.refreshPressed();
 		// pressing too soon changes nothing, least of all the reason nothing is being downloaded
 		assertEquals(1, downloads);
-		assertTrue(plugin.buildModel().getNotice().contains("rejected the token"));
+		assertTrue(plugin.buildModel().getNotice().contains("Token rejected"));
 
 		now = now.plus(Duration.ofMinutes(1));
 		plugin.refreshPressed();
@@ -1067,10 +1082,10 @@ public class PluginBehaviourTest
 		// an exception while drawing fails the test here; on the real event thread it would only be logged
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
 			panel.setModel(model);
 			// the member view comes first; the staff tabs are not in the panel until their view is chosen
-			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6"), titles(tabsOf(panel)));
+			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6"), titles(tabsOf(panel)));
 			assertTrue(tabsOf(panel).get(0).isSelected());
 			// every count at its widest still fits on one row
 			var views = views(tabsOf(panel));
@@ -1082,7 +1097,7 @@ public class PluginBehaviourTest
 			panel.showLookup();
 			var tabs = tabsOf(panel);
 			// one application; a rank change and a blacklisted member; a rename, a leaver and a stranger
-			assertEquals(Arrays.asList("Clan 1", "Points", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
+			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
 			assertTrue(tabs.get(2).isSelected() && tabs.get(3).isSelected());
 
 			((MaterialTabGroup) tabs.get(4).getParent()).select(tabs.get(4));
@@ -1115,7 +1130,7 @@ public class PluginBehaviourTest
 		var model = plugin.buildModel();
 		assertFalse(model.isStaff());
 		assertEquals("Alt of Main One", model.getLookup().getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), model.getLookup().getDetails());
+		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12"), model.getLookup().getDetails());
 		assertNull(model.getGuests());
 		assertNull(model.getRoster());
 		assertTrue(model.getDataLine(), model.getDataLine().startsWith("Updated "));
@@ -1125,16 +1140,16 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
 			panel.setModel(model);
 			var tabs = tabsOf(panel);
-			assertEquals(Arrays.asList("Clan 1", "Points"), titles(tabs));
+			assertEquals(Arrays.asList("Clan 1", "History"), titles(tabs));
 
-			// the points have a tab of their own, which a redraw leaves chosen
+			// the history has a tab of its own, which a redraw leaves chosen
 			views(tabs).select(tabs.get(1));
 			panel.setModel(model);
 			assertNull(labelWith(panel, "Zulrah"));
-			assertNotNull(labelWith(panel, "Leaderboard"));
+			assertNotNull(labelWith(panel, "Monthly leaderboard"));
 
 			// a lookup has no staff view to bring forward: it is on the member view
 			panel.showLookup();
@@ -1177,7 +1192,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, plugin::toggleSection, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
 			panel.setModel(open);
 			assertNotNull(labelWith(panel, "Zulrah"));
 			panel.setModel(collapsed);
@@ -1194,10 +1209,38 @@ public class PluginBehaviourTest
 		verify(config).collapsedSections("");
 	}
 
+	@Test
+	public void theHistorySectionsHideUnderTheirHeadersToo() throws Exception
+	{
+		logIn();
+		var data = Fixtures.memberDownload(null);
+		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null,
+			Fixtures.raids(2, Fixtures.raidPartner("7", "Raid Buddy", 2)), Fixtures.monthly()));
+		var open = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("Raided with");
+		var collapsed = plugin.buildModel();
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
+			panel.setModel(open);
+			var tabs = tabsOf(panel);
+			views(tabs).select(tabs.get(1));
+			assertNotNull(labelWith(panel, "Raid Buddy"));
+			panel.setModel(collapsed);
+			assertNull(labelWith(panel, "Raid Buddy"));
+
+			var header = labelWith(panel, "Monthly leaderboard").getParent();
+			header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+		});
+
+		verify(config).collapsedSections("Monthly leaderboard\nRaided with");
+	}
+
 	private static MemberData withEvents(ApiEvent... events)
 	{
 		var data = Fixtures.memberDownload(null);
-		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null);
+		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null, null, null);
 	}
 
 	@Test
@@ -1285,7 +1328,7 @@ public class PluginBehaviourTest
 	{
 		var overview = plugin.buildModel().getOverview();
 		var shown = overview == null ? null : overview.getTaskAction();
-		plugin.taskPressed(shown != null ? shown : new MemberOverview.TaskAction(skip, "Get a task", null, null));
+		plugin.taskPressed(shown != null ? shown : new MemberOverview.TaskAction(skip, "Get a task", null, null, null));
 	}
 
 	/** Logged in, in the standing event with two skips: no task in hand, or one that is not free to replace yet. */
@@ -1346,9 +1389,9 @@ public class PluginBehaviourTest
 		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z"));
 
 		var refused = plugin.buildModel();
-		assertEquals("You still have a task. A new task is free from 16:00.", refused.getTaskNotice());
+		assertEquals("You still have a task. Free new task from 16:00.", refused.getTaskNotice());
 		// what was downloaded said there was no task, and it was wrong
-		assertNull(refused.getOverview().getTaskAction());
+		assertFalse(refused.getOverview().getTaskAction().isAvailable());
 		press(false);
 		assertEquals(1, taskRequests);
 
@@ -1388,7 +1431,7 @@ public class PluginBehaviourTest
 		onTaskAnswered.accept(TaskRoll.of(TaskRoll.Outcome.UNKNOWN));
 
 		assertTrue(plugin.buildModel().getTaskNotice().contains("may or may not have changed"));
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertFalse(plugin.buildModel().getOverview().getTaskAction().isAvailable());
 		press(true);
 		assertEquals(1, taskRequests);
 	}
@@ -1403,7 +1446,7 @@ public class PluginBehaviourTest
 
 		var model = plugin.buildModel();
 		assertNull(model.getOverview());
-		assertTrue(model.getNotice().contains("rejected the token"));
+		assertTrue(model.getNotice().contains("Token rejected"));
 		after(Duration.ofHours(5));
 		assertEquals(1, downloads);
 	}
@@ -1416,19 +1459,19 @@ public class PluginBehaviourTest
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertNotNull(plugin.buildModel().getOverview());
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertEquals("Get a task (log in first)", plugin.buildModel().getOverview().getTaskAction().shownLabel());
 		press(false);
 
 		logIn();
 		when(config.apiToken()).thenReturn("");
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertFalse(plugin.buildModel().getOverview().getTaskAction().isAvailable());
 		press(false);
 
 		when(config.apiToken()).thenReturn("secret-token");
 		after(Duration.ofMinutes(30));
 		// the download now on its way could be answered with the task as it was before
 		assertEquals(2, downloads);
-		assertNull(plugin.buildModel().getOverview().getTaskAction());
+		assertFalse(plugin.buildModel().getOverview().getTaskAction().isAvailable());
 		press(false);
 
 		assertEquals(0, taskRequests);
@@ -1466,11 +1509,128 @@ public class PluginBehaviourTest
 		assertFalse(plugin.buildModel().isTaskBusy());
 	}
 
+	/** Buys {@code quantity} skips at the price the panel shows, or at 3 when it offers none. */
+	private void buy(int quantity)
+	{
+		var overview = plugin.buildModel().getOverview();
+		var offer = overview == null ? null : overview.getSkipOffer();
+		plugin.buySkipsPressed(new MemberOverview.SkipOrder(quantity, offer == null ? 3 : offer.getPrice()));
+	}
+
+	/** The standing the API answers a purchase of two skips with: four skips and 34 clan points left to spend. */
+	private static SkipPurchase bought()
+	{
+		var after = Fixtures.with(Fixtures.slayer(null), "skips", 4, "skipShop", new ApiSlayer.SkipShop(3, 34));
+		return new SkipPurchase(SkipPurchase.Outcome.BOUGHT, after, 2, 6, null, null);
+	}
+
+	@Test
+	public void buyingSkipsSendsOneRequestAtTheShownPriceAndShowsTheStandingItIsAnsweredWith()
+	{
+		logInToSlayer(null);
+		assertEquals("Buy skips (3 clan points each)", plugin.buildModel().getOverview().getSkipOffer().shownLabel());
+
+		buy(2);
+		// a second press while the first is on its way, and a task request, which waits for it
+		buy(2);
+		press(false);
+
+		assertEquals(1, purchaseRequests);
+		assertEquals(0, taskRequests);
+		verify(apiClient).buySlayerSkips(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")),
+			eq("1"), eq(2), eq(3), any());
+		assertTrue(plugin.buildModel().isPurchaseBusy());
+		assertEquals("Get a task (buying skips...)", plugin.buildModel().getOverview().getTaskAction().shownLabel());
+		assertTrue(plugin.buildModel().getOverview().getSkipOffer().isAvailable());
+
+		onPurchaseAnswered.accept(bought());
+
+		var model = plugin.buildModel();
+		assertFalse(model.isPurchaseBusy());
+		assertEquals("Bought 2 skips for 6 clan points.", model.getTaskNotice());
+		assertTrue(model.getOverview().getSlayerNotes().contains("34 clan points to spend"));
+		assertEquals(34, model.getOverview().getSkipOffer().getSpendableClanPoints());
+	}
+
+	@Test
+	public void aPurchaseIsFollowedByADownloadThatKeepsItsNotice()
+	{
+		logInToSlayer(null);
+		buy(2);
+		onPurchaseAnswered.accept(bought());
+
+		after(Duration.ofMinutes(1));
+		assertEquals(2, downloads);
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(null)));
+		assertEquals("Bought 2 skips for 6 clan points.", plugin.buildModel().getTaskNotice());
+
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(null)));
+		assertNull(plugin.buildModel().getTaskNotice());
+	}
+
+	@Test
+	public void aRefusedPurchaseIsShownAndNothingIsOfferedAgainUntilTheNextDownload()
+	{
+		logInToSlayer(null);
+		buy(1);
+
+		onPurchaseAnswered.accept(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5, null));
+
+		var refused = plugin.buildModel();
+		assertEquals("Skip price changed to 5 clan points. Nothing bought.", refused.getTaskNotice());
+		// shown, but disabled until the download that follows
+		assertEquals("Buy skips (updating...)", refused.getOverview().getSkipOffer().shownLabel());
+		assertFalse(refused.getOverview().getSkipOffer().isAvailable());
+		buy(1);
+		assertEquals(1, purchaseRequests);
+	}
+
+	@Test
+	public void theSkipButtonStaysWhenNoPurchaseCanBeSentAndSaysWhy()
+	{
+		logInToSlayer(null);
+		press(false);
+		assertEquals("Buy skips (getting a task...)", plugin.buildModel().getOverview().getSkipOffer().shownLabel());
+
+		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.ROLLED, Fixtures.slayer(Fixtures.task("Vorkath")), null));
+		assertTrue(plugin.buildModel().getOverview().getSkipOffer().isAvailable());
+
+		setGameState(GameState.LOGIN_SCREEN);
+		assertEquals("Buy skips (log in first)", plugin.buildModel().getOverview().getSkipOffer().shownLabel());
+		buy(1);
+		assertEquals(0, purchaseRequests);
+	}
+
+	@Test
+	public void aTokenRejectedWhileBuyingDropsTheDataLikeAnyOtherRejection()
+	{
+		logInToSlayer(null);
+		buy(1);
+
+		onPurchaseAnswered.accept(SkipPurchase.of(SkipPurchase.Outcome.UNAUTHORIZED));
+
+		assertNull(plugin.buildModel().getOverview());
+		assertTrue(plugin.buildModel().getNotice().contains("Token rejected"));
+	}
+
+	@Test
+	public void noDownloadStartsWhileSkipsAreBeingBought()
+	{
+		logInToSlayer(null);
+		buy(1);
+
+		after(Duration.ofMinutes(30));
+		plugin.refreshPressed();
+
+		assertEquals(1, downloads);
+	}
+
 	@Test
 	public void aTokenThatBelongsToNoMemberIsOfferedNoTaskAndAsksForNone()
 	{
 		logIn();
-		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null));
+		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null, null, null));
 
 		assertNull(plugin.buildModel().getOverview().getTaskAction());
 		press(false);
@@ -1534,7 +1694,7 @@ public class PluginBehaviourTest
 		onDownloaded = null;
 		now = now.plus(Duration.ofMinutes(30));
 		plugin.onGameTick(new GameTick());
-		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null));
+		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals(50, model.getOverview().getProgress().getPercent());
@@ -1545,7 +1705,7 @@ public class PluginBehaviourTest
 		// a lookup shows the rank of the account looked up, here the alt
 		assertEquals(altIcon, model.getLookupRankIcon());
 		assertEquals("Rank: Sage", model.getLookup().getDetails().get(0));
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, title -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager).setModel(model));
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertEquals("Main One", plugin.buildModel().getAccountName());
@@ -1581,6 +1741,67 @@ public class PluginBehaviourTest
 
 		after(Duration.ofMinutes(5));
 		verify(chatMessageManager, times(1)).queue(any());
+	}
+
+	private static final String TOB_CLEAR = "Your completed Theatre of Blood count is: <col=ff0000>45</col>.";
+
+	/** Logged in to Sanguine with raids downloaded, and these players in sight besides the account. */
+	@SuppressWarnings("unchecked")
+	private void raidingBeside(Player... others)
+	{
+		when(config.raidSubmitNotice()).thenReturn(true);
+		inClan("Sanguine PvM");
+		logIn();
+		var data = Fixtures.memberDownload(null);
+		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, Fixtures.raids(0), null));
+		// the game counts the account among its own clan's members
+		when(account.isClanMember()).thenReturn(true);
+		var players = mock(IndexedObjectSet.class);
+		when(players.stream()).thenAnswer(call -> Stream.concat(Stream.of(account), Stream.of(others)));
+		var world = mock(WorldView.class);
+		when(world.players()).thenReturn(players);
+		when(client.getTopLevelWorldView()).thenReturn(world);
+	}
+
+	private static Player player(boolean clanMember)
+	{
+		var player = mock(Player.class);
+		when(player.isClanMember()).thenReturn(clanMember);
+		return player;
+	}
+
+	private static ChatMessage gameMessage(String text)
+	{
+		var message = new ChatMessage();
+		message.setType(ChatMessageType.GAMEMESSAGE);
+		message.setMessage(text);
+		return message;
+	}
+
+	@Test
+	public void aRaidClearedBesideAClanmateRemindsOfSubmitraid()
+	{
+		raidingBeside(player(false), player(true));
+
+		plugin.onChatMessage(gameMessage(TOB_CLEAR));
+
+		assertTrue(onlyChatMessage(), onlyChatMessage().contains("/submitraid"));
+	}
+
+	@Test
+	public void noReminderWithoutAClanmateInSightOrForAnythingButASubmittableClear()
+	{
+		raidingBeside(player(false));
+		plugin.onChatMessage(gameMessage(TOB_CLEAR));
+
+		raidingBeside(player(true));
+		plugin.onChatMessage(gameMessage("Your Zulrah kill count is: <col=ff0000>500</col>."));
+		plugin.onChatMessage(gameMessage("Your completed Theatre of Blood: Entry Mode count is: <col=ff0000>2</col>."));
+
+		when(config.raidSubmitNotice()).thenReturn(false);
+		plugin.onChatMessage(gameMessage(TOB_CLEAR));
+
+		verify(chatMessageManager, never()).queue(any());
 	}
 
 	@Test
