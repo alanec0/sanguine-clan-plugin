@@ -26,7 +26,7 @@ public class MemberLookupTest
 		assertEquals(Arrays.asList(
 			"Should be Legend",
 			"In game: Sage",
-			"Points: 250, clan points: 40",
+			"Drop points: 250, clan points: 40",
 			"Slayer tasks: 12",
 			"Alts: Active Alt, Second Alt",
 			"Joined Discord 2024-01-05",
@@ -44,7 +44,7 @@ public class MemberLookupTest
 		assertEquals(Arrays.asList(
 			"Should be Legend",
 			"Not in the in-game clan",
-			"Points: 250, clan points: 40",
+			"Drop points: 250, clan points: 40",
 			"Slayer tasks: 12",
 			"Other alts: Second Alt",
 			"Joined Discord 2024-01-05",
@@ -64,12 +64,12 @@ public class MemberLookupTest
 	{
 		var alt = MemberLookup.profile("Active_Alt", Fixtures.datedDirectory(), null);
 		assertEquals("Alt of Active Main", alt.getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), alt.getDetails());
+		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), alt.getDetails());
 
 		// nothing of what the records hold on a member or on anyone else
 		var owing = MemberLookup.profile("Quiet Main", Fixtures.datedDirectory(), null);
 		assertFalse(owing.isBlacklisted());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), owing.getDetails());
+		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12"), owing.getDetails());
 		var outsider = MemberLookup.profile("Bad Egg", Fixtures.datedDirectory(), null);
 		assertEquals("Not a clan member", outsider.getSummary());
 		assertFalse(outsider.isBlacklisted());

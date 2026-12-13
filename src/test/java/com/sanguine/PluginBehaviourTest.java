@@ -1125,7 +1125,7 @@ public class PluginBehaviourTest
 		var model = plugin.buildModel();
 		assertFalse(model.isStaff());
 		assertEquals("Alt of Main One", model.getLookup().getSummary());
-		assertEquals(Arrays.asList("Points: 250, clan points: 40", "Slayer tasks: 12"), model.getLookup().getDetails());
+		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12"), model.getLookup().getDetails());
 		assertNull(model.getGuests());
 		assertNull(model.getRoster());
 		assertTrue(model.getDataLine(), model.getDataLine().startsWith("Updated "));
@@ -1515,7 +1515,7 @@ public class PluginBehaviourTest
 		var model = plugin.buildModel();
 		assertFalse(model.isPurchaseBusy());
 		assertEquals("Bought 2 skips for 6 clan points.", model.getTaskNotice());
-		assertTrue(model.getOverview().getSlayerNotes().contains("34 clan points to spend, a skip costs 3 clan points"));
+		assertTrue(model.getOverview().getSlayerNotes().contains("34 clan points to spend"));
 		assertEquals(34, model.getOverview().getSkipOffer().getSpendableClanPoints());
 	}
 
@@ -1545,7 +1545,7 @@ public class PluginBehaviourTest
 		onPurchaseAnswered.accept(new SkipPurchase(SkipPurchase.Outcome.PRICE_CHANGED, null, 0, 0, 5, null));
 
 		var refused = plugin.buildModel();
-		assertEquals("The skip price has changed to 5 clan points, so nothing was bought.", refused.getTaskNotice());
+		assertEquals("Skip price changed to 5 clan points. Nothing bought.", refused.getTaskNotice());
 		// shown, but disabled until the download that follows
 		assertEquals("Buy skips (updating...)", refused.getOverview().getSkipOffer().shownLabel());
 		assertFalse(refused.getOverview().getSkipOffer().isAvailable());

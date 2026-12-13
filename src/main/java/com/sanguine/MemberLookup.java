@@ -96,7 +96,7 @@ class MemberLookup
 	{
 		return Stream.concat(
 			Stream.ofNullable(owner.getPoints())
-				.map(points -> "Points: " + points + (owner.getClanPoints() == null ? "" : ", clan points: " + owner.getClanPoints())),
+				.map(points -> "Drop points: " + points + (owner.getClanPoints() == null ? "" : ", clan points: " + owner.getClanPoints())),
 			Stream.ofNullable(owner.getSlayerTasksCompleted()).map(tasks -> "Slayer tasks: " + tasks));
 	}
 

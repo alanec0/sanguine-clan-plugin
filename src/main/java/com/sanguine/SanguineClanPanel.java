@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -610,18 +611,16 @@ class SanguineClanPanel extends PluginPanel
 	/** Asks how many to buy, showing what that costs and leaves, before anything is sent. */
 	private JButton skipButton(MemberOverview.SkipOffer offer, boolean busy)
 	{
-		var button = new JButton(busy ? "Buying from the Slayer Master..." : offer.shownLabel());
+		var button = new JButton(busy ? "Buying..." : offer.shownLabel());
 		enableAction(button, !busy && offer.isAvailable());
-		button.setToolTipText(offer.isAvailable() || busy
-			? "Spends clan points on task skips through the clan API, as /slayer buy-skip does"
-			: "Your total earned clan points won't go down.");
+		button.setToolTipText("Same as /slayer buy-skip. Your total earned clan points won't go down.");
 		button.addActionListener(e ->
 		{
 			var quantity = new JSpinner(new SpinnerNumberModel(1, 1, offer.getMost(), 1));
-			var message = new JLabel(confirmationHtml(offer.confirmation(1)));
-			quantity.addChangeListener(change -> message.setText(confirmationHtml(offer.confirmation((Integer) quantity.getValue()))));
+			var message = new JLabel(wrappedHtml(offer.confirmation(1)));
+			quantity.addChangeListener(change -> message.setText(wrappedHtml(offer.confirmation((Integer) quantity.getValue()))));
 			var choice = new JPanel(new BorderLayout(6, 0));
-			choice.add(new JLabel("Skips to buy (up to " + offer.getMost() + "):"), BorderLayout.WEST);
+			choice.add(new JLabel("Skips (max " + offer.getMost() + "):"), BorderLayout.WEST);
 			choice.add(quantity, BorderLayout.CENTER);
 			if (JOptionPane.showConfirmDialog(this, new Object[]{choice, message}, "Buy task skips",
 				JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION
@@ -664,8 +663,8 @@ class SanguineClanPanel extends PluginPanel
 		}
 	}
 
-	/** The lines of a confirmation, wrapped to a readable width. */
-	private static String confirmationHtml(String text)
+	/** Lines of text wrapped to a readable width, for a dialog or a tooltip. */
+	private static String wrappedHtml(String text)
 	{
 		return "<html><div style='width: 220px'>" + text.replace("\n", "<br>") + "</div></html>";
 	}
@@ -679,10 +678,13 @@ class SanguineClanPanel extends PluginPanel
 		{
 			var value = line(stat.getValue(), Color.WHITE);
 			value.setFont(FontManager.getRunescapeBoldFont());
+			var label = line(stat.getLabel(), ColorScheme.LIGHT_GRAY_COLOR);
 			var cell = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 			cell.setOpaque(false);
 			cell.add(value);
-			cell.add(line(stat.getLabel(), ColorScheme.LIGHT_GRAY_COLOR));
+			cell.add(label);
+			var description = wrappedHtml(stat.getDescription());
+			Stream.of(cell, value, label).forEach(part -> part.setToolTipText(description));
 			row.add(cell);
 		}
 		return row;

@@ -128,10 +128,8 @@ class MemberOverview
 		String confirmation(int quantity)
 		{
 			var cost = quantity * price;
-			return "Buy " + count(quantity, "task skip") + " for " + count(cost, "clan point") + "?\n"
-				+ "You have " + count(spendableClanPoints, "clan point") + " to spend and " + count(skips, "skip") + ". "
-				+ "After this you would have " + count(spendableClanPoints - cost, "clan point") + " to spend and "
-				+ count(skips + quantity, "skip") + ".\n"
+			return "Buy " + count(quantity, "skip") + " for " + count(cost, "clan point") + "?\n"
+				+ "After: " + count(spendableClanPoints - cost, "clan point") + " to spend, " + count(skips + quantity, "skip") + ".\n"
 				+ "Your total earned clan points won't go down.";
 		}
 	}
@@ -153,6 +151,8 @@ class MemberOverview
 	{
 		String label;
 		String value;
+		/** What the number is, shown when it is hovered. */
+		String description;
 	}
 
 	/** Progress from the rank the member's points earn to the next one. */
@@ -346,8 +346,12 @@ class MemberOverview
 	{
 		return own(data)
 			.map(own -> Stream.of(
-					new Stat("Points", QuantityFormatter.formatNumber(own.getPoints())),
-					own.getClanPoints() == null ? null : new Stat("Clan points", QuantityFormatter.formatNumber(own.getClanPoints())))
+					new Stat("Drop points", QuantityFormatter.formatNumber(own.getPoints()),
+						"From your drops. Sets your rank and leaderboard spot."),
+					// the API sends the clan points earned in all, what was spent on skips included
+					own.getClanPoints() == null ? null : new Stat("Clan points", QuantityFormatter.formatNumber(own.getClanPoints()),
+						"From bounties, raids, competitions and slayer tasks. Doesn't affect rank. "
+							+ "Total earned, so spending clan points won't lower it."))
 				.filter(Objects::nonNull)
 				.collect(Collectors.toUnmodifiableList()))
 			.orElse(List.of());
@@ -404,11 +408,11 @@ class MemberOverview
 		return new TaskAction(true, "Skip task", null, assigned, "no skips left");
 	}
 
-	/** What a skip costs and what the member has to spend; null when none are on sale. */
+	/** What the member has to spend on skips, whose price the skip button shows; null when none are on sale. */
 	private static String shopNote(ApiSlayer.SkipShop shop)
 	{
 		return shop == null ? null
-			: count(shop.getSpendableClanPoints(), "clan point") + " to spend, a skip costs " + count(shop.getPrice(), "clan point");
+			: count(shop.getSpendableClanPoints(), "clan point") + " to spend";
 	}
 
 	/** Available while skips are on sale and the member has the clan points for one; otherwise says why not. The API still decides. */
@@ -433,25 +437,25 @@ class MemberOverview
 			case BOUGHT:
 				return "Bought " + count(purchase.getQuantity(), "skip") + " for " + count(purchase.getCost(), "clan point") + ".";
 			case COMPETITION_ACTIVE:
-				return "A competition is running, and the Slayer Master sells no skips until it ends. Nothing was bought.";
+				return "No skips sold during competitions. Nothing bought.";
 			case PRICE_CHANGED:
-				return "The skip price has changed" + (purchase.getPrice() == null ? "" : " to " + count(purchase.getPrice(), "clan point"))
-					+ ", so nothing was bought.";
+				return "Skip price changed" + (purchase.getPrice() == null ? "" : " to " + count(purchase.getPrice(), "clan point"))
+					+ ". Nothing bought.";
 			case NOT_ENOUGH_POINTS:
 				return purchase.getSpendableClanPoints() == null
-					? "Your clan points to spend changed and no longer cover the purchase. Nothing was bought."
-					: "The purchase costs " + count(purchase.getCost(), "clan point") + " and you have "
-						+ count(purchase.getSpendableClanPoints(), "clan point") + " to spend. Nothing was bought.";
+					? "Not enough clan points. Nothing bought."
+					: "Not enough clan points: costs " + QuantityFormatter.formatNumber(purchase.getCost()) + ", you have "
+						+ QuantityFormatter.formatNumber(purchase.getSpendableClanPoints()) + ". Nothing bought.";
 			case NO_POINTS_RECORD:
-				return "You have no points record yet. Ask a mod to look into it.";
+				return "No points record yet. Ask a mod.";
 			case REFUSED:
-				return "The clan API refused the purchase, so nothing was bought.";
+				return "Purchase refused. Nothing bought.";
 			case NO_EVENT:
 				return "No slayer event is running.";
 			case NOT_ALLOWED:
-				return "The Slayer Master only sells skips to clan members who hold a rank.";
+				return "Skips are for ranked members only.";
 			default:
-				return "The clan API gave no answer, so the skips may or may not have been bought.";
+				return "No answer from the clan API. Skips may or may not have been bought.";
 		}
 	}
 

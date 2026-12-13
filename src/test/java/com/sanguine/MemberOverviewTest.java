@@ -47,7 +47,9 @@ public class MemberOverviewTest
 	public void theMembersOwnStandingIsTheirPointsAndHowFarTheNextRankIs()
 	{
 		var overview = ranked("Legend", "Myth", 50);
-		assertEquals(Arrays.asList(new MemberOverview.Stat("Points", "250"), new MemberOverview.Stat("Clan points", "40")), overview.getStats());
+		assertEquals(Arrays.asList("Drop points 250", "Clan points 40"),
+			overview.getStats().stream().map(stat -> stat.getLabel() + " " + stat.getValue()).collect(Collectors.toList()));
+		assertTrue(overview.getStats().stream().allMatch(stat -> stat.getDescription() != null));
 		assertEquals(new MemberOverview.Progress("Legend", "Myth", "50 to Myth", 50), overview.getProgress());
 		assertNull(overview.getRank());
 		// the top of the table has nothing to progress to
@@ -252,7 +254,7 @@ public class MemberOverviewTest
 		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task from 16:00"),
 			waiting.getSlayerTask().getDetails());
 		assertEquals("A free new task is available", free.getSlayerTask().getDetails().get(1));
-		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend, a skip costs 3 clan points"), waiting.getSlayerNotes());
+		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend"), waiting.getSlayerNotes());
 	}
 
 	@Test
@@ -276,8 +278,8 @@ public class MemberOverviewTest
 
 		assertEquals(new MemberOverview.SkipOffer(3, 40, 2, 13, null), offer);
 		assertEquals("Buy skips (3 clan points each)", offer.shownLabel());
-		assertEquals("Buy 2 task skips for 6 clan points?\n"
-			+ "You have 40 clan points to spend and 2 skips. After this you would have 34 clan points to spend and 4 skips.\n"
+		assertEquals("Buy 2 skips for 6 clan points?\n"
+			+ "After: 34 clan points to spend, 4 skips.\n"
 			+ "Your total earned clan points won't go down.", offer.confirmation(2));
 	}
 
@@ -289,16 +291,16 @@ public class MemberOverviewTest
 
 		assertFalse(overview(poor).getSkipOffer().isAvailable());
 		assertEquals("Buy skips (need 3 clan points)", overview(poor).getSkipOffer().shownLabel());
-		assertEquals(Arrays.asList("No task in hand.", "4 tasks completed, 2 skips", "2 clan points to spend, a skip costs 3 clan points"), overview(poor).getSlayerNotes());
+		assertEquals(Arrays.asList("No task in hand.", "4 tasks completed, 2 skips", "2 clan points to spend"), overview(poor).getSlayerNotes());
 		assertEquals(25, overview(rich).getSkipOffer().getMost());
 	}
 
 	@Test
 	public void aPurchaseTheClanPointsNoLongerCoverSaysWhatItCostsAndWhatIsLeftToSpend()
 	{
-		assertEquals("The purchase costs 6 clan points and you have 2 clan points to spend. Nothing was bought.",
+		assertEquals("Not enough clan points: costs 6, you have 2. Nothing bought.",
 			MemberOverview.purchaseNotice(new SkipPurchase(SkipPurchase.Outcome.NOT_ENOUGH_POINTS, null, 0, 6, null, 2)));
-		assertEquals("Your clan points to spend changed and no longer cover the purchase. Nothing was bought.",
+		assertEquals("Not enough clan points. Nothing bought.",
 			MemberOverview.purchaseNotice(SkipPurchase.of(SkipPurchase.Outcome.NOT_ENOUGH_POINTS)));
 	}
 
