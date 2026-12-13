@@ -3,6 +3,7 @@ package com.sanguine;
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiPointChange;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.MemberData;
@@ -32,9 +33,13 @@ class MemberOverview
 {
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 	private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+	private static final DateTimeFormatter DAY_AND_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
 	private static final int ANNOUNCEMENT_LENGTH = 120;
 	private static final int LEADERS = 10;
+	private static final int RAID_PARTNERS = 10;
+	private static final String SUBMIT_RAIDS = "Use /submitraid in Discord after raids with clanmates for clan points.";
 
 	@Value
 	static class Card
@@ -167,6 +172,15 @@ class MemberOverview
 		int percent;
 	}
 
+	/** Who the member raided with, and where to submit raids. */
+	@Value
+	static class RaidHistory
+	{
+		/** Partners still in the clan, most raids together first; null when there are none. */
+		Post partners;
+		String note;
+	}
+
 	/** Points and clan points; empty for a token that belongs to no member. */
 	List<Stat> stats;
 	/** Null at the top rank, for a Grandmaster, and when the API returned no rank. */
@@ -178,6 +192,8 @@ class MemberOverview
 	/** Standing lines, or the reason there is no task. */
 	List<String> slayerNotes;
 	List<Card> bounties;
+	/** Null when the API could not say. */
+	RaidHistory raids;
 	/** What the clan is running; null when the API could not say. */
 	List<Post> events;
 	/** What staff announced lately, newest first; empty when there is nothing or the API could not say. */
@@ -212,6 +228,7 @@ class MemberOverview
 			task == null ? null : card(task, now, zone),
 			slayer == null ? List.of(noStanding(data)) : slayerNotes(slayer, now, zone),
 			data.getBounties().stream().map(bounty -> card(bounty, now, zone)).collect(Collectors.toUnmodifiableList()),
+			raids(data.getRaids(), now, zone),
 			events(data, now, zone),
 			announcements(data, now, zone),
 			recentPoints(data, now, zone),
@@ -252,6 +269,25 @@ class MemberOverview
 				ends != null && event.isCompetition() ? event.getName() + " ends " + format(ends, now, zone) : null)
 			.filter(Objects::nonNull)
 			.collect(Collectors.toUnmodifiableList());
+	}
+
+	/** @param raids null when the API could not say */
+	private static RaidHistory raids(ApiRaids raids, Instant now, ZoneId zone)
+	{
+		if (raids == null)
+		{
+			return null;
+		}
+		var named = raids.getPartners().stream().filter(partner -> partner.getRsn() != null).collect(Collectors.toUnmodifiableList());
+		var shown = named.stream().limit(RAID_PARTNERS).map(partner ->
+		{
+			var last = instant(partner.getLastRaidAt());
+			return partner.getRsn() + ": " + count(partner.getRaids(), "raid") + (last == null ? "" : ", last " + day(last, now, zone));
+		});
+		var more = Stream.ofNullable(named.size() > RAID_PARTNERS ? "+" + (named.size() - RAID_PARTNERS) + " more. Look up a name to check." : null);
+		return new RaidHistory(
+			named.isEmpty() ? null : new Post("Raided with", null, Stream.concat(shown, more).collect(Collectors.toUnmodifiableList()), null),
+			(raids.getRaids() == 0 ? "No submitted raids yet. " : count(raids.getRaids(), "submitted raid") + ". ") + SUBMIT_RAIDS);
 	}
 
 	private static List<Post> events(MemberData data, Instant now, ZoneId zone)
@@ -372,7 +408,7 @@ class MemberOverview
 	}
 
 	/** The API's metric is the lower-case name of a {@link HiscoreSkill}, runecrafting aside. Null when RuneLite has none. */
-	private static HiscoreSkill hiscore(String metric)
+	static HiscoreSkill hiscore(String metric)
 	{
 		var name = "runecrafting".equals(metric) ? HiscoreSkill.RUNECRAFT.name() : metric;
 		return Arrays.stream(HiscoreSkill.values())
@@ -518,5 +554,12 @@ class MemberOverview
 	{
 		var today = time.atZone(zone).toLocalDate().equals(now.atZone(zone).toLocalDate());
 		return (today ? TIME : DAY_AND_TIME).format(time.atZone(zone));
+	}
+
+	/** Day and month, with the year when it is not this one. */
+	private static String day(Instant time, Instant now, ZoneId zone)
+	{
+		var at = time.atZone(zone);
+		return (at.getYear() == now.atZone(zone).getYear() ? DAY : DAY_AND_YEAR).format(at);
 	}
 }

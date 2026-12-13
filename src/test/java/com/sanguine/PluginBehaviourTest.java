@@ -31,13 +31,17 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Player;
+import net.runelite.api.WorldView;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
@@ -45,6 +49,7 @@ import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -534,13 +539,13 @@ public class PluginBehaviourTest
 		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), Fixtures.slayer(Fixtures.task("Vorkath")), false, null, checked,
 			Arrays.asList(Fixtures.event("December Bingo", null, null, null)),
 			Arrays.asList(Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Raid night")),
-			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null))));
+			Arrays.asList(Fixtures.pointChange("2026-12-07T09:00:00.000Z", 10, "points", "Drop: Onyx", null)), null));
 
 		after(Duration.ofMinutes(30));
 		var missed = new ClanData(
 			Arrays.asList(Fixtures.member("Main One", "Sage", "Alt One"), Fixtures.member("Gone Away", "Natural")),
 			RECORDS.getNames(), null, true, null, true);
-		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null));
+		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null, missed, null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
@@ -559,7 +564,7 @@ public class PluginBehaviourTest
 		inClan("Sanguine PvM");
 		logIn();
 		onDownloaded.accept(new MemberData(DATA.getMe(), new ArrayList<>(), null, true, null,
-			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null));
+			new ClanData(RECORDS.getMembers(), RECORDS.getNames(), null, true, null, true), null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertTrue(model.getOverview().getSlayerNotes().get(0).contains("Couldn't load"));
@@ -1207,7 +1212,7 @@ public class PluginBehaviourTest
 	private static MemberData withEvents(ApiEvent... events)
 	{
 		var data = Fixtures.memberDownload(null);
-		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null);
+		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), Arrays.asList(events), null, null, null);
 	}
 
 	@Test
@@ -1597,7 +1602,7 @@ public class PluginBehaviourTest
 	public void aTokenThatBelongsToNoMemberIsOfferedNoTaskAndAsksForNone()
 	{
 		logIn();
-		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null));
+		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null, null));
 
 		assertNull(plugin.buildModel().getOverview().getTaskAction());
 		press(false);
@@ -1661,7 +1666,7 @@ public class PluginBehaviourTest
 		onDownloaded = null;
 		now = now.plus(Duration.ofMinutes(30));
 		plugin.onGameTick(new GameTick());
-		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null));
+		onDownloaded.accept(new MemberData(own.getMe(), own.getBounties(), null, false, Fixtures.rank("Sage", "Myth", 50), own.getRecords(), null, null, null, null));
 
 		var model = plugin.buildModel();
 		assertEquals(50, model.getOverview().getProgress().getPercent());
@@ -1708,6 +1713,67 @@ public class PluginBehaviourTest
 
 		after(Duration.ofMinutes(5));
 		verify(chatMessageManager, times(1)).queue(any());
+	}
+
+	private static final String TOB_CLEAR = "Your completed Theatre of Blood count is: <col=ff0000>45</col>.";
+
+	/** Logged in to Sanguine with raids downloaded, and these players in sight besides the account. */
+	@SuppressWarnings("unchecked")
+	private void raidingBeside(Player... others)
+	{
+		when(config.raidSubmitNotice()).thenReturn(true);
+		inClan("Sanguine PvM");
+		logIn();
+		var data = Fixtures.memberDownload(null);
+		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, Fixtures.raids(0)));
+		// the game counts the account among its own clan's members
+		when(account.isClanMember()).thenReturn(true);
+		var players = mock(IndexedObjectSet.class);
+		when(players.stream()).thenAnswer(call -> Stream.concat(Stream.of(account), Stream.of(others)));
+		var world = mock(WorldView.class);
+		when(world.players()).thenReturn(players);
+		when(client.getTopLevelWorldView()).thenReturn(world);
+	}
+
+	private static Player player(boolean clanMember)
+	{
+		var player = mock(Player.class);
+		when(player.isClanMember()).thenReturn(clanMember);
+		return player;
+	}
+
+	private static ChatMessage gameMessage(String text)
+	{
+		var message = new ChatMessage();
+		message.setType(ChatMessageType.GAMEMESSAGE);
+		message.setMessage(text);
+		return message;
+	}
+
+	@Test
+	public void aRaidClearedBesideAClanmateRemindsOfSubmitraid()
+	{
+		raidingBeside(player(false), player(true));
+
+		plugin.onChatMessage(gameMessage(TOB_CLEAR));
+
+		assertTrue(onlyChatMessage(), onlyChatMessage().contains("/submitraid"));
+	}
+
+	@Test
+	public void noReminderWithoutAClanmateInSightOrForAnythingButASubmittableClear()
+	{
+		raidingBeside(player(false));
+		plugin.onChatMessage(gameMessage(TOB_CLEAR));
+
+		raidingBeside(player(true));
+		plugin.onChatMessage(gameMessage("Your Zulrah kill count is: <col=ff0000>500</col>."));
+		plugin.onChatMessage(gameMessage("Your completed Theatre of Blood: Entry Mode count is: <col=ff0000>2</col>."));
+
+		when(config.raidSubmitNotice()).thenReturn(false);
+		plugin.onChatMessage(gameMessage(TOB_CLEAR));
+
+		verify(chatMessageManager, never()).queue(any());
 	}
 
 	@Test

@@ -9,6 +9,7 @@ import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMe;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiPointChange;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ApiRosterCheck;
 import com.sanguine.api.ApiSlayer;
@@ -120,6 +121,17 @@ final class Fixtures
 		return new ApiPointChange(at, points, bucket, description, metric);
 	}
 
+	/** Raided with on the 5th of December 2026, the newest of them a Theatre of Blood. */
+	static ApiRaids.Partner raidPartner(String discordId, String rsn, int raids)
+	{
+		return new ApiRaids.Partner(discordId, rsn, raids, "2026-12-05T21:00:00.000Z", "Theatre of Blood", "theatre_of_blood");
+	}
+
+	static ApiRaids raids(int raids, ApiRaids.Partner... partners)
+	{
+		return new ApiRaids(raids, Arrays.asList(partners), Arrays.asList("theatre_of_blood", "chambers_of_xeric_challenge_mode"));
+	}
+
 	static ApiAnnouncement announcement(String author, String postedAt, String text)
 	{
 		return new ApiAnnouncement(author, postedAt, text, "https://discord.com/channels/9/30/100");
@@ -160,7 +172,7 @@ final class Fixtures
 	/** A download with no rank, in which no request failed and none of the optional parts arrived. */
 	static MemberData download(ApiMe me, List<ApiBounty> bounties, ApiSlayer slayer, ClanData records)
 	{
-		return new MemberData(me, bounties, slayer, false, null, records, null, null, null);
+		return new MemberData(me, bounties, slayer, false, null, records, null, null, null, null);
 	}
 
 	static ClanDirectory directory(List<ApiMember> members, List<ApiKnownName> names)

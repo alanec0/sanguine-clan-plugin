@@ -298,6 +298,16 @@ class SanguineClanPanel extends PluginPanel
 			}
 		}
 
+		var raids = overview.getRaids();
+		if (raids != null && open("Raids", header("Raids"), collapsed))
+		{
+			if (raids.getPartners() != null)
+			{
+				clan.add(post(raids.getPartners()));
+			}
+			clan.add(wrapped(raids.getNote(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+		}
+
 		if (overview.getEvents() != null && open("Events", header("Events", overview.getEvents().size()), collapsed))
 		{
 			overview.getEvents().forEach(event -> clan.add(post(event)));

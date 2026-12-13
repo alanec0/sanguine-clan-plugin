@@ -2,6 +2,7 @@ package com.sanguine;
 
 import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMember;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.RosterMember;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -30,8 +31,9 @@ class MemberLookup
 	 *
 	 * @param directory null before the first download
 	 * @param inGameRank the account's rank in the in-game clan; null when the game lists none
+	 * @param raids who the member looking raided with; null when unknown
 	 */
-	static MemberLookup profile(String query, ClanDirectory directory, String inGameRank)
+	static MemberLookup profile(String query, ClanDirectory directory, String inGameRank, ApiRaids raids)
 	{
 		var account = directory == null ? null : directory.account(query);
 		if (account == null)
@@ -39,7 +41,8 @@ class MemberLookup
 			return new MemberLookup(query, query, Standing.UNCHECKED, false,
 				directory == null ? "Clan data has not been downloaded yet" : "Not a clan member", List.of());
 		}
-		var details = Stream.of(Stream.ofNullable(inGameRank).map(rank -> "Rank: " + rank), earnings(account.getOwner()), otherAlts(account))
+		var details = Stream.of(Stream.ofNullable(inGameRank).map(rank -> "Rank: " + rank), earnings(account.getOwner()), otherAlts(account),
+				raidsTogether(account.getOwner(), raids))
 			.flatMap(Function.identity())
 			.collect(Collectors.toUnmodifiableList());
 		return new MemberLookup(query, account.getRsn(), standingOf(account), false, summaryOf(account), details);
@@ -49,8 +52,9 @@ class MemberLookup
 	 * What staff may see: the profile, the ranks, the dates and any blacklist entry.
 	 *
 	 * @param roster the in-game clan member list, or null when it cannot be read
+	 * @param raids who the member looking raided with; null when unknown
 	 */
-	static MemberLookup find(String query, ClanDirectory directory, List<RosterMember> roster, LocalDate today)
+	static MemberLookup find(String query, ClanDirectory directory, List<RosterMember> roster, ApiRaids raids, LocalDate today)
 	{
 		var known = directory.known(query);
 		var account = directory.account(query);
@@ -70,6 +74,7 @@ class MemberLookup
 				inGameRank(account.getRsn(), roster),
 				earnings(owner),
 				otherAlts(account),
+				raidsTogether(owner, raids),
 				Stream.ofNullable(Inactivity.toDate(owner.getJoinedAt())).map(joined -> "Joined Discord " + joined),
 				Stream.of(lastActivity == null
 					? "No recorded activity"
@@ -98,6 +103,15 @@ class MemberLookup
 			Stream.ofNullable(owner.getPoints())
 				.map(points -> "Drop points: " + points + (owner.getClanPoints() == null ? "" : ", clan points: " + owner.getClanPoints())),
 			Stream.ofNullable(owner.getSlayerTasksCompleted()).map(tasks -> "Slayer tasks: " + tasks));
+	}
+
+	/** @param raids null when unknown, which adds no line */
+	private static Stream<String> raidsTogether(ApiMember owner, ApiRaids raids)
+	{
+		return Stream.ofNullable(raids)
+			.flatMap(known -> known.getPartners().stream())
+			.filter(partner -> partner.getDiscordId().equals(owner.getDiscordId()))
+			.map(partner -> "Raids with you: " + partner.getRaids() + ", last " + partner.getLastRaid());
 	}
 
 	/** @param roster null when the in-game member list cannot be read, which adds no line */

@@ -6,6 +6,7 @@ import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiPointChange;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ClanData;
@@ -17,6 +18,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -40,7 +42,7 @@ public class MemberOverviewTest
 	private static MemberOverview ranked(ApiRank rank)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, rank, data.getRecords(), null, null, null, null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -117,14 +119,60 @@ public class MemberOverviewTest
 	private static MemberOverview withNews(List<ApiEvent> events, List<ApiAnnouncement> announcements)
 	{
 		var data = Fixtures.memberDownload(null);
-		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null), NOW, ZoneOffset.UTC);
+		return MemberOverview.of(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), events, announcements, null, null), NOW, ZoneOffset.UTC);
+	}
+
+	private static MemberOverview withRaids(ApiRaids raids)
+	{
+		var data = Fixtures.memberDownload(null);
+		return MemberOverview.of(
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, raids), NOW, ZoneOffset.UTC);
+	}
+
+	@Test
+	public void raidPartnersAreListedByNameWithTheirRaidsAndTheLastOne()
+	{
+		var raids = withRaids(Fixtures.raids(3,
+			Fixtures.raidPartner("7", "Raid Buddy", 2),
+			// left the clan: no name to show
+			Fixtures.raidPartner("8", null, 1),
+			Fixtures.with(Fixtures.raidPartner("9", "Once", 1), "lastRaidAt", "2025-11-02T21:00:00.000Z"))).getRaids();
+
+		assertEquals("Raided with", raids.getPartners().getTitle());
+		assertEquals(Arrays.asList("Raid Buddy: 2 raids, last 5 Dec", "Once: 1 raid, last 2 Nov 2025"), raids.getPartners().getDetails());
+		assertEquals("3 submitted raids. Use /submitraid in Discord after raids with clanmates for clan points.", raids.getNote());
+	}
+
+	@Test
+	public void aLongListOfRaidPartnersShowsTheTopTenAndCountsTheRest()
+	{
+		var partners = IntStream.rangeClosed(1, 12)
+			.mapToObj(i -> Fixtures.raidPartner(String.valueOf(i), "Buddy " + i, 13 - i))
+			.toArray(ApiRaids.Partner[]::new);
+
+		var lines = withRaids(Fixtures.raids(40, partners)).getRaids().getPartners().getDetails();
+
+		assertEquals(11, lines.size());
+		assertEquals("Buddy 10: 3 raids, last 5 Dec", lines.get(9));
+		assertEquals("+2 more. Look up a name to check.", lines.get(10));
+	}
+
+	@Test
+	public void withNoRaidsTheSectionSaysWhereToSubmitThem()
+	{
+		var raids = withRaids(Fixtures.raids(0)).getRaids();
+
+		assertNull(raids.getPartners());
+		assertEquals("No submitted raids yet. Use /submitraid in Discord after raids with clanmates for clan points.", raids.getNote());
+		// no answer from the API: no section
+		assertNull(withRaids(null).getRaids());
 	}
 
 	private static MemberOverview withPoints(ApiPointChange... changes)
 	{
 		var data = Fixtures.memberDownload(null);
 		return MemberOverview.of(
-			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes)), NOW, ZoneOffset.UTC);
+			new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, Arrays.asList(changes), null), NOW, ZoneOffset.UTC);
 	}
 
 	@Test
@@ -227,7 +275,7 @@ public class MemberOverviewTest
 	@Test
 	public void aSlayerStandingThatCouldNotBeLoadedIsNotCalledNoEvent()
 	{
-		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null);
+		var missed = new MemberData(Fixtures.me("1"), Collections.emptyList(), null, true, null, new ClanData(Collections.emptyList(), Collections.emptyList(), null, null), null, null, null, null);
 
 		assertEquals(Collections.singletonList("No slayer event is running."), overview(null).getSlayerNotes());
 		assertTrue(MemberOverview.of(missed, NOW, ZoneOffset.UTC).getSlayerNotes().get(0).contains("Couldn't load"));

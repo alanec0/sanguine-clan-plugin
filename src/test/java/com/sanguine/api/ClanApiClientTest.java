@@ -51,6 +51,9 @@ public class ClanApiClientTest
 		+ "\"postedAt\":\"2026-12-07T09:30:00.000Z\",\"text\":\"Raid night\\non Friday\",\"url\":\"https://discord.com/channels/9/30/100\"}]}";
 	private static final String POINTS = "{\"changes\":[{\"at\":\"2026-12-07T09:00:00.000Z\",\"points\":10,\"bucket\":\"clanPoints\","
 		+ "\"type\":\"BOUNTY\",\"description\":\"Bounty: Zulrah\",\"metric\":\"zulrah\"}]}";
+	private static final String RAIDS = "{\"raids\":3,\"submittableRaids\":[\"theatre_of_blood\"],\"partners\":["
+		+ "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"raids\":2,\"lastRaidAt\":\"2026-12-06T21:00:00.000Z\","
+		+ "\"lastRaid\":\"Theatre of Blood\",\"lastRaidMetric\":\"theatre_of_blood\"}]}";
 	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
 		+ "\"rankAbove\":{\"name\":\"Destroyer\",\"pointsNeeded\":25,\"progress\":0.5}}";
 	private static final String SLAYER = "{\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":true,\"endsAt\":\"2026-12-14T12:00:00.000Z\"},"
@@ -165,9 +168,9 @@ public class ClanApiClientTest
 		assertNull(profile.getExpectedRank());
 		assertTrue(data.getRecords().getNames().isEmpty());
 
-		assertEquals(8, server.getRequestCount());
+		assertEquals(9, server.getRequestCount());
 		for (var path : Arrays.asList("/me", "/bounties", "/members/2/slayer", "/members/2/rank", "/members", "/events", "/announcements",
-			"/members/2/points"))
+			"/members/2/points", "/members/2/raids"))
 		{
 			var request = server.takeRequest();
 			assertEquals(path, request.getPath());
@@ -234,6 +237,51 @@ public class ClanApiClientTest
 
 			assertEquals(1, data.getEvents().size());
 			assertNull(data.getPointChanges());
+		}
+	}
+
+	@Test
+	public void aMembersTokenAlsoDownloadsWhoTheyRaidedWith() throws Exception
+	{
+		enqueueMemberPart(ME_MEMBER);
+		server.enqueue(json(PROFILES));
+		server.enqueue(json(EVENTS));
+		server.enqueue(json(ANNOUNCEMENTS));
+		server.enqueue(json(POINTS));
+		server.enqueue(json(RAIDS));
+
+		var raids = ((MemberData) fetch(server.url("/"))).getRaids();
+
+		assertEquals(3, raids.getRaids());
+		assertEquals(Arrays.asList("theatre_of_blood"), raids.getSubmittableRaids());
+		var partner = raids.getPartners().get(0);
+		assertEquals("1", partner.getDiscordId());
+		assertEquals("Main One", partner.getRsn());
+		assertEquals(2, partner.getRaids());
+		assertEquals("2026-12-06T21:00:00.000Z", partner.getLastRaidAt());
+		assertEquals("Theatre of Blood", partner.getLastRaid());
+		assertEquals("theatre_of_blood", partner.getLastRaidMetric());
+	}
+
+	@Test
+	public void raidsThatCannotBeHadOrLackWhatTheApiAlwaysSendsAreLeftOutOfTheDownload() throws Exception
+	{
+		for (var answer : Arrays.asList(
+			new MockResponse().setResponseCode(502),
+			json("{\"raids\":3,\"partners\":[]}"),
+			json("{\"raids\":3,\"submittableRaids\":[],\"partners\":[{\"rsn\":\"Main One\",\"raids\":2}]}")))
+		{
+			enqueueMemberPart(ME_MEMBER);
+			server.enqueue(json(PROFILES));
+			server.enqueue(json(EVENTS));
+			server.enqueue(json(ANNOUNCEMENTS));
+			server.enqueue(json(POINTS));
+			server.enqueue(answer);
+
+			var data = (MemberData) fetch(server.url("/"));
+
+			assertEquals(1, data.getPointChanges().size());
+			assertNull(data.getRaids());
 		}
 	}
 
@@ -353,9 +401,9 @@ public class ClanApiClientTest
 		assertTrue(renamed.isAlt());
 		assertEquals("Gone Away", data.getRosterCheck().getLeftClan().get(0).getRsn());
 
-		assertEquals(11, server.getRequestCount());
+		assertEquals(12, server.getRequestCount());
 		for (var path : Arrays.asList("/me", "/bounties", "/members/1/slayer", "/members/1/rank", "/members", "/known-names", "/approvals", "/roster-check",
-			"/events", "/announcements", "/members/1/points"))
+			"/events", "/announcements", "/members/1/points", "/members/1/raids"))
 		{
 			var request = server.takeRequest();
 			assertEquals("GET", request.getMethod());

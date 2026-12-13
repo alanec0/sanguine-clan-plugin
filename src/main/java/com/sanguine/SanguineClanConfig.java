@@ -133,11 +133,23 @@ public interface SanguineClanConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "raidSubmitNotice",
+		name = "Chat notice to submit raids",
+		description = "Chat message after a raid with clanmates, reminding you of /submitraid in Discord",
+		section = memberSection,
+		position = 3
+	)
+	default boolean raidSubmitNotice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "taskInfoBox",
 		name = "Slayer task infobox",
 		description = "Show your slayer task as an infobox",
 		section = memberSection,
-		position = 3
+		position = 4
 	)
 	default boolean taskInfoBox()
 	{
@@ -149,7 +161,7 @@ public interface SanguineClanConfig extends Config
 		name = "Bounty infobox",
 		description = "Infobox while a bounty is open. Hover to list them.",
 		section = memberSection,
-		position = 4
+		position = 5
 	)
 	default boolean bountyInfoBox()
 	{
@@ -160,9 +172,9 @@ public interface SanguineClanConfig extends Config
 		keyName = "lookupMenu",
 		name = "Right-click lookup",
 		description = "Adds \"Sanguine lookup\" to player right-click menus in chat and the clan and friends lists."
-			+ " Shows points, slayer tasks and alts. Staff also see clan records.",
+			+ " Shows points, slayer tasks, alts and raids with you. Staff also see clan records.",
 		section = memberSection,
-		position = 5
+		position = 6
 	)
 	default boolean lookupMenu()
 	{

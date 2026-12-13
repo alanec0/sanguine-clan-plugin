@@ -35,16 +35,19 @@ you're on the mod team.
 - **Announcements:** the start of the last few things staff posted in the Discord's
   announcements and events channels, and of the bot's posts about votes and events. Click
   one to open it in Discord.
+- **Raids:** who you've raided with in raids submitted with `/submitraid` in Discord, by the
+  name each goes by now, with how many raids you did together and when the last was.
 - **Points tab:** your last ten point changes (how many points or clan points, when, and
   what each was for), and under them the top ten of the clan's all-time points board with
   your own place on it.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
-  points, slayer tasks and alts.
+  points, slayer tasks, alts and how many raids you did together.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
   (also one from the last day that you weren't logged in for), and when a new task is
-  free. Only you see them.
+  free, and after a raid with a clanmate in sight, a reminder to submit it with
+  `/submitraid`. Only you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, Events and so on) to hide it; click again to bring it
@@ -106,10 +109,10 @@ Ranks and guests are only checked while you're on an account in Sanguine PvM.
 The plugin only talks to the clan's own API, and only once you've entered a token. It
 doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 
-- A sync is eight GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
-  `/members`, `/events`, `/announcements` and `/members/{id}/points`. It runs when you
-  log in and then every 10 minutes. You can change the interval, but it never syncs more
-  than once a minute, Refresh button included.
+- A sync is nine GETs: `/me`, `/bounties`, `/members/{id}/slayer`, `/members/{id}/rank`,
+  `/members`, `/events`, `/announcements`, `/members/{id}/points` and `/members/{id}/raids`.
+  It runs when you log in and then every 10 minutes. You can change the interval, but it
+  never syncs more than once a minute, Refresh button included.
 - For staff a sync is three more GETs: `/known-names`, `/approvals` and `/roster-check`.
 - Every request has your token and the name of the account you're logged in to. Nothing
   else about you or your game is sent.
@@ -148,6 +151,7 @@ uses it for its nightly roster report.
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
 | Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
+| Chat notice to submit raids | on | After a raid with a clanmate in sight. Sends nothing |
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |

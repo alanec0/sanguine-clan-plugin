@@ -77,8 +77,8 @@ public class ClanApiClient
 	}
 
 	/**
-	 * Downloads everything a sync shows, one request after the other. The events, announcements
-	 * and point changes are optional: each is null when its request fails.
+	 * Downloads everything a sync shows, one request after the other. The events, announcements,
+	 * point changes and raids are optional: each is null when its request fails.
 	 *
 	 * @return cancels the download: once run, no further request is sent
 	 */
@@ -88,37 +88,25 @@ public class ClanApiClient
 		get(download, "me", body -> gson.fromJson(body, ApiMe.class), false, onFailure, me ->
 			get(download, "bounties", list("bounties", ApiBounty[].class, ClanApiClient::complete), false, onFailure, bounties ->
 				getSlayer(download, me, (slayer, slayerFailed) ->
-					getRank(download, me, rank ->
+					getOwn(download, me, "rank", object(ApiRank.class, ClanApiClient::complete), rank ->
 						fetchRecords(download, me.isStaff(), onFailure, records ->
 							getOptional(download, "events", list("events", ApiEvent[].class, ClanApiClient::complete), (events, eventsFailed) ->
 								getOptional(download, "announcements", list("announcements", ApiAnnouncement[].class, ClanApiClient::complete), (announcements, announcementsFailed) ->
-									getPointChanges(download, me, pointChanges ->
-										onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges))))))))));
+									getOwn(download, me, "points", list("changes", ApiPointChange[].class, ClanApiClient::complete), pointChanges ->
+										getOwn(download, me, "raids", object(ApiRaids.class, ClanApiClient::complete), raids ->
+											onSuccess.accept(new MemberData(me, bounties, slayer, slayerFailed, rank, records, events, announcements, pointChanges, raids)))))))))));
 		return () -> download.getStopped().set(true);
 	}
 
-	/** Optional: null for a token that belongs to no member, and when the request fails. */
-	private void getRank(Download download, ApiMe me, Consumer<ApiRank> then)
+	/** Optional, one of the member's own resources: null for a token that belongs to no member, and when the request fails. */
+	private <T> void getOwn(Download download, ApiMe me, String resource, Function<JsonObject, T> read, Consumer<T> then)
 	{
 		if (me.getDiscordId() == null)
 		{
 			then.accept(null);
 			return;
 		}
-		get(download, "members/" + me.getDiscordId() + "/rank", object(ApiRank.class, ClanApiClient::complete), true,
-			failure -> then.accept(null), then);
-	}
-
-	/** Optional: null for a token that belongs to no member, and when the request fails. */
-	private void getPointChanges(Download download, ApiMe me, Consumer<List<ApiPointChange>> then)
-	{
-		if (me.getDiscordId() == null)
-		{
-			then.accept(null);
-			return;
-		}
-		get(download, "members/" + me.getDiscordId() + "/points", list("changes", ApiPointChange[].class, ClanApiClient::complete), true,
-			failure -> then.accept(null), then);
+		get(download, "members/" + me.getDiscordId() + "/" + resource, read, true, failure -> then.accept(null), then);
 	}
 
 	/** Optional: null when there is no standing, and when the request fails. */
@@ -423,6 +411,12 @@ public class ClanApiClient
 	private static boolean complete(ApiPointChange change)
 	{
 		return change.getDescription() != null;
+	}
+
+	private static boolean complete(ApiRaids raids)
+	{
+		return raids.getPartners() != null && raids.getSubmittableRaids() != null
+			&& raids.getPartners().stream().allMatch(partner -> partner != null && partner.getDiscordId() != null && partner.getLastRaid() != null);
 	}
 
 	private static boolean complete(ApiKnownName name)

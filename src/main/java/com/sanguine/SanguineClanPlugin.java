@@ -1,6 +1,7 @@
 package com.sanguine;
 
 import com.google.inject.Provides;
+import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
@@ -40,6 +41,7 @@ import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanTitle;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -69,15 +71,15 @@ import net.runelite.client.util.Text;
 import okhttp3.HttpUrl;
 
 /**
- * A side panel with a clan member's standing, slayer task, bounties and events, and for staff a
+ * A side panel with a clan member's standing, slayer task, bounties, raid partners and events, and for staff a
  * comparison of the in-game clan with the clan's records. It talks only to the clan API and
  * never acts in the game.
  */
 @Slf4j
 @PluginDescriptor(
 	name = "Sanguine Clan",
-	description = "Your Sanguine slayer task, the clan's bounties and member lookups, with rank and guest checks for staff",
-	tags = {"clan", "slayer", "bounty", "rank", "guest", "lookup", "discord", "sanguine"}
+	description = "Your Sanguine slayer task, the clan's bounties, your raid partners and member lookups, with rank and guest checks for staff",
+	tags = {"clan", "slayer", "bounty", "raid", "rank", "guest", "lookup", "discord", "sanguine"}
 )
 public class SanguineClanPlugin extends Plugin
 {
@@ -326,6 +328,31 @@ public class SanguineClanPlugin extends Plugin
 		{
 			clientThread.invokeLater(this::publish);
 		}
+	}
+
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		var raids = raids();
+		if (event.getType() == ChatMessageType.GAMEMESSAGE && config.raidSubmitNotice() && raids != null
+			&& client.getClanSettings() != null && !inAnotherClan()
+			&& RaidClear.isSubmittable(event.getMessage(), raids.getSubmittableRaids()) && clanmateNearby())
+		{
+			say("Sanguine: raided with clanmates? Use ", "/submitraid", " in Discord for clan points.");
+		}
+	}
+
+	/** Whether another member of the account's clan is in sight. */
+	private boolean clanmateNearby()
+	{
+		var self = client.getLocalPlayer();
+		return client.getTopLevelWorldView().players().stream().anyMatch(player -> player != self && player.isClanMember());
+	}
+
+	/** Who the member raided with; null before a download has said. */
+	private ApiRaids raids()
+	{
+		return memberData == null ? null : memberData.getRaids();
 	}
 
 	@Subscribe
@@ -974,7 +1001,7 @@ public class SanguineClanPlugin extends Plugin
 		}
 		if (!isStaff())
 		{
-			return model.lookup(lookupQuery == null ? null : MemberLookup.profile(lookupQuery, directory, lookedUp == null ? null : lookedUp.getName())).build();
+			return model.lookup(lookupQuery == null ? null : MemberLookup.profile(lookupQuery, directory, lookedUp == null ? null : lookedUp.getName(), raids())).build();
 		}
 
 		var today = LocalDate.now(clock);
@@ -982,7 +1009,7 @@ public class SanguineClanPlugin extends Plugin
 		model.staff(true)
 			.dataLine(directory.getMembers().size() + " members, updated " + time(lastSync))
 			.uploadLine(uploadLine())
-			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, today))
+			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, raids(), today))
 			.approvals(directory.getApprovals())
 			.applicants(Applicant.find(directory, roster, guests))
 			.guests(guests)

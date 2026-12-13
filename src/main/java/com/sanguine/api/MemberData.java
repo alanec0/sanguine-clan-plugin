@@ -23,6 +23,8 @@ public class MemberData
 	List<ApiAnnouncement> announcements;
 	/** The member's newest point changes, newest first; null when the API could not say or the token belongs to no member. */
 	List<ApiPointChange> pointChanges;
+	/** Who the member raided with; null when the API could not say or the token belongs to no member. */
+	ApiRaids raids;
 
 
 	/**
@@ -41,14 +43,15 @@ public class MemberData
 		var keptEvents = events == null ? earlier.events : events;
 		var keptAnnouncements = announcements == null ? earlier.announcements : announcements;
 		var keptPointChanges = pointChanges == null ? earlier.pointChanges : pointChanges;
+		var keptRaids = raids == null ? earlier.raids : raids;
 		return slayerFailed
-			? new MemberData(me, bounties, earlier.slayer, earlier.slayerFailed, rank, kept, keptEvents, keptAnnouncements, keptPointChanges)
-			: new MemberData(me, bounties, slayer, false, rank, kept, keptEvents, keptAnnouncements, keptPointChanges);
+			? new MemberData(me, bounties, earlier.slayer, earlier.slayerFailed, rank, kept, keptEvents, keptAnnouncements, keptPointChanges, keptRaids)
+			: new MemberData(me, bounties, slayer, false, rank, kept, keptEvents, keptAnnouncements, keptPointChanges, keptRaids);
 	}
 
 	/** Replaces the slayer standing with the one returned for a new task. */
 	public MemberData withSlayer(ApiSlayer rolled)
 	{
-		return new MemberData(me, bounties, rolled, false, rank, records, events, announcements, pointChanges);
+		return new MemberData(me, bounties, rolled, false, rank, records, events, announcements, pointChanges, raids);
 	}
 }
