@@ -416,7 +416,7 @@ public class ClanApiClient
 
 	private static boolean complete(ApiRaids raids)
 	{
-		return raids.getPartners() != null && raids.getSubmittableRaids() != null
+		return raids.getPartners() != null
 			&& raids.getPartners().stream().allMatch(partner -> partner != null && partner.getDiscordId() != null && partner.getLastRaid() != null);
 	}
 

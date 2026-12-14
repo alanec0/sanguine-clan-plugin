@@ -130,8 +130,7 @@ final class Fixtures
 
 	static ApiRaids raids(int raids, ApiRaids.Partner... partners)
 	{
-		return new ApiRaids(raids, Arrays.asList(partners), Arrays.asList("theatre_of_blood", "chambers_of_xeric_challenge_mode"),
-			"https://discord.com/channels/9/40");
+		return new ApiRaids(raids, Arrays.asList(partners), "https://discord.com/channels/9/40");
 	}
 
 	static ApiMonthlyLeaderboard monthly(ApiMonthlyLeaderboard.Standing... standings)

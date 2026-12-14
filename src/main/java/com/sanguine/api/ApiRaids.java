@@ -11,8 +11,6 @@ public class ApiRaids
 	int raids;
 	/** Most raids together first. */
 	List<Partner> partners;
-	/** The Wise Old Man metrics of the raids /submitraid takes. */
-	List<String> submittableRaids;
 	/** The Discord channel /submitraid is run in; null when the API has none. */
 	String submitUrl;
 

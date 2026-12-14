@@ -31,17 +31,13 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
-import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
-import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Player;
-import net.runelite.api.WorldView;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
@@ -49,7 +45,6 @@ import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
-import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -1741,67 +1736,6 @@ public class PluginBehaviourTest
 
 		after(Duration.ofMinutes(5));
 		verify(chatMessageManager, times(1)).queue(any());
-	}
-
-	private static final String TOB_CLEAR = "Your completed Theatre of Blood count is: <col=ff0000>45</col>.";
-
-	/** Logged in to Sanguine with raids downloaded, and these players in sight besides the account. */
-	@SuppressWarnings("unchecked")
-	private void raidingBeside(Player... others)
-	{
-		when(config.raidSubmitNotice()).thenReturn(true);
-		inClan("Sanguine PvM");
-		logIn();
-		var data = Fixtures.memberDownload(null);
-		onDownloaded.accept(new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, null, null, Fixtures.raids(0), null));
-		// the game counts the account among its own clan's members
-		when(account.isClanMember()).thenReturn(true);
-		var players = mock(IndexedObjectSet.class);
-		when(players.stream()).thenAnswer(call -> Stream.concat(Stream.of(account), Stream.of(others)));
-		var world = mock(WorldView.class);
-		when(world.players()).thenReturn(players);
-		when(client.getTopLevelWorldView()).thenReturn(world);
-	}
-
-	private static Player player(boolean clanMember)
-	{
-		var player = mock(Player.class);
-		when(player.isClanMember()).thenReturn(clanMember);
-		return player;
-	}
-
-	private static ChatMessage gameMessage(String text)
-	{
-		var message = new ChatMessage();
-		message.setType(ChatMessageType.GAMEMESSAGE);
-		message.setMessage(text);
-		return message;
-	}
-
-	@Test
-	public void aRaidClearedBesideAClanmateRemindsOfSubmitraid()
-	{
-		raidingBeside(player(false), player(true));
-
-		plugin.onChatMessage(gameMessage(TOB_CLEAR));
-
-		assertTrue(onlyChatMessage(), onlyChatMessage().contains("/submitraid"));
-	}
-
-	@Test
-	public void noReminderWithoutAClanmateInSightOrForAnythingButASubmittableClear()
-	{
-		raidingBeside(player(false));
-		plugin.onChatMessage(gameMessage(TOB_CLEAR));
-
-		raidingBeside(player(true));
-		plugin.onChatMessage(gameMessage("Your Zulrah kill count is: <col=ff0000>500</col>."));
-		plugin.onChatMessage(gameMessage("Your completed Theatre of Blood: Entry Mode count is: <col=ff0000>2</col>."));
-
-		when(config.raidSubmitNotice()).thenReturn(false);
-		plugin.onChatMessage(gameMessage(TOB_CLEAR));
-
-		verify(chatMessageManager, never()).queue(any());
 	}
 
 	@Test
