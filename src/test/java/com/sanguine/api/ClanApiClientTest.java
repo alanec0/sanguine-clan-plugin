@@ -51,7 +51,7 @@ public class ClanApiClientTest
 		+ "\"postedAt\":\"2026-12-07T09:30:00.000Z\",\"text\":\"Raid night\\non Friday\",\"url\":\"https://discord.com/channels/9/30/100\"}]}";
 	private static final String POINTS = "{\"changes\":[{\"at\":\"2026-12-07T09:00:00.000Z\",\"points\":10,\"bucket\":\"clanPoints\","
 		+ "\"type\":\"BOUNTY\",\"description\":\"Bounty: Zulrah\",\"metric\":\"zulrah\"}]}";
-	private static final String RAIDS = "{\"raids\":3,\"submittableRaids\":[\"theatre_of_blood\"],\"submitUrl\":\"https://discord.com/channels/9/40\",\"partners\":["
+	private static final String RAIDS = "{\"raids\":3,\"submitUrl\":\"https://discord.com/channels/9/40\",\"partners\":["
 		+ "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"raids\":2,\"lastRaidAt\":\"2026-12-06T21:00:00.000Z\","
 		+ "\"lastRaid\":\"Theatre of Blood\",\"lastRaidMetric\":\"theatre_of_blood\"}]}";
 	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
@@ -253,7 +253,6 @@ public class ClanApiClientTest
 		var raids = ((MemberData) fetch(server.url("/"))).getRaids();
 
 		assertEquals(3, raids.getRaids());
-		assertEquals(Arrays.asList("theatre_of_blood"), raids.getSubmittableRaids());
 		assertEquals("https://discord.com/channels/9/40", raids.getSubmitUrl());
 		var partner = raids.getPartners().get(0);
 		assertEquals("1", partner.getDiscordId());
@@ -303,8 +302,8 @@ public class ClanApiClientTest
 	{
 		for (var answer : Arrays.asList(
 			new MockResponse().setResponseCode(502),
-			json("{\"raids\":3,\"partners\":[]}"),
-			json("{\"raids\":3,\"submittableRaids\":[],\"partners\":[{\"rsn\":\"Main One\",\"raids\":2}]}")))
+			json("{\"raids\":3}"),
+			json("{\"raids\":3,\"partners\":[{\"rsn\":\"Main One\",\"raids\":2}]}")))
 		{
 			enqueueMemberPart(ME_MEMBER);
 			server.enqueue(json(PROFILES));

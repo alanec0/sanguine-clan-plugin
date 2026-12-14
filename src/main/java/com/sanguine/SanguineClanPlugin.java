@@ -41,7 +41,6 @@ import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanTitle;
-import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -328,25 +327,6 @@ public class SanguineClanPlugin extends Plugin
 		{
 			clientThread.invokeLater(this::publish);
 		}
-	}
-
-	@Subscribe
-	public void onChatMessage(ChatMessage event)
-	{
-		var raids = raids();
-		if (event.getType() == ChatMessageType.GAMEMESSAGE && config.raidSubmitNotice() && raids != null
-			&& client.getClanSettings() != null && !inAnotherClan()
-			&& RaidClear.isSubmittable(event.getMessage(), raids.getSubmittableRaids()) && clanmateNearby())
-		{
-			say("Sanguine: raided with clanmates? Use ", "/submitraid", " in " + MemberOverview.RAID_CHANNEL + " for clan points.");
-		}
-	}
-
-	/** Whether another member of the account's clan is in sight. */
-	private boolean clanmateNearby()
-	{
-		var self = client.getLocalPlayer();
-		return client.getTopLevelWorldView().players().stream().anyMatch(player -> player != self && player.isClanMember());
 	}
 
 	/** Who the member raided with; null before a download has said. */
