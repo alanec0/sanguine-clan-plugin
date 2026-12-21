@@ -1,6 +1,7 @@
 package com.sanguine;
 
 import com.google.inject.Provides;
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.Credentials;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
@@ -473,6 +475,7 @@ public class SanguineClanPlugin extends Plugin
 			compareRoster();
 			announceBounties();
 			announceEvents();
+			announceAnnouncements();
 			announceApprovals();
 			announceFreeTask();
 			// only now is it known whether the token may upload
@@ -835,6 +838,37 @@ public class SanguineClanPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * Says in chat, in two lines at most, what was announced since the last download, this
+	 * session or an earlier one, so a member who never opens the panel still hears of it. The
+	 * mark is kept in the config; the first download without one only sets it, so nobody is
+	 * handed a backlog.
+	 */
+	private void announceAnnouncements()
+	{
+		var noticed = MemberOverview.instant(config.announcementsNoticed());
+		// the API lists them newest first
+		var fresh = memberData.getAnnouncements() == null || noticed == null ? List.<ApiAnnouncement>of() : memberData.getAnnouncements().stream()
+			.filter(announcement ->
+			{
+				var posted = MemberOverview.instant(announcement.getPostedAt());
+				return posted != null && posted.isAfter(noticed);
+			})
+			.collect(Collectors.toUnmodifiableList());
+		newestAnnouncement()
+			.filter(newest -> noticed == null || newest.isAfter(noticed))
+			.ifPresent(newest -> config.announcementsNoticed(newest.toString()));
+		if (!config.announcementNotice())
+		{
+			return;
+		}
+		fresh.stream().limit(fresh.size() > 2 ? 1 : 2).forEach(announcement -> say("Sanguine announcement: ", MemberOverview.headline(announcement), ""));
+		if (fresh.size() > 2)
+		{
+			say("", (fresh.size() - 1) + " more", " new Sanguine announcements in the side panel.");
+		}
+	}
+
 	/** Announces a staff queue that has grown since it was last seen; on the first look, any that is not empty. */
 	private void announceApprovals()
 	{
@@ -958,17 +992,22 @@ public class SanguineClanPlugin extends Plugin
 	/** What was on show has been seen: announcements are marked new only until the panel is closed. */
 	void panelClosed()
 	{
-		var newest = memberData == null || memberData.getAnnouncements() == null ? null : memberData.getAnnouncements().stream()
+		var seen = announcementsSeen();
+		newestAnnouncement()
+			.filter(newest -> seen == null || newest.isAfter(seen))
+			.ifPresent(newest ->
+			{
+				config.announcementsSeen(newest.toString());
+				publish();
+			});
+	}
+
+	private Optional<Instant> newestAnnouncement()
+	{
+		return memberData == null || memberData.getAnnouncements() == null ? Optional.empty() : memberData.getAnnouncements().stream()
 			.map(announcement -> MemberOverview.instant(announcement.getPostedAt()))
 			.filter(Objects::nonNull)
-			.max(Comparator.naturalOrder())
-			.orElse(null);
-		var seen = announcementsSeen();
-		if (newest != null && (seen == null || newest.isAfter(seen)))
-		{
-			config.announcementsSeen(newest.toString());
-			publish();
-		}
+			.max(Comparator.naturalOrder());
 	}
 
 	/** Null until the panel has been closed once, so a first look marks nothing new. */
@@ -1015,7 +1054,6 @@ public class SanguineClanPlugin extends Plugin
 		var today = LocalDate.now(clock);
 		var guests = guests();
 		model.staff(true)
-			.dataLine(directory.getMembers().size() + " members, updated " + time(lastSync))
 			.uploadLine(uploadLine())
 			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, raids(), today))
 			.approvals(directory.getApprovals())

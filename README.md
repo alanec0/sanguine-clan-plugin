@@ -46,8 +46,9 @@ you're on the mod team.
   points, slayer tasks, alts and raids with you.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
-  (also one from the last day that you weren't logged in for), when a new task is free.
-  Only you see them.
+  (also one from the last day that you weren't logged in for), when a new task is free, and
+  when there are new announcements, including ones posted while you were logged out (two
+  lines at most). Only you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, Recent points and so on) to hide it; click again to bring it
@@ -155,6 +156,7 @@ uses it for its nightly roster report.
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
 | Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
+| Chat notice for announcements | on | New announcements, including ones posted while you were logged out |
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |

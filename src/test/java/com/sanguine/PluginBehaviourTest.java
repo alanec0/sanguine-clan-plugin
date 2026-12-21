@@ -3,6 +3,7 @@ package com.sanguine;
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
 import static com.sanguine.Fixtures.NOW;
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiSlayer;
@@ -322,7 +323,7 @@ public class PluginBehaviourTest
 		assertEquals(1, downloads);
 		verify(apiClient).fetch(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")), any(), any());
 		var model = plugin.buildModel();
-		assertTrue(model.getDataLine(), model.getDataLine().startsWith("1 members, updated "));
+		assertTrue(model.getDataLine(), model.getDataLine().startsWith("Updated "));
 		assertEquals(RECORDS.getApprovals(), model.getApprovals());
 		assertNull(model.getNotice());
 	}
@@ -1273,6 +1274,84 @@ public class PluginBehaviourTest
 		when(config.eventNotice()).thenReturn(true);
 		after(Duration.ofMinutes(30));
 		onDownloaded.accept(withEvents(event));
+
+		verify(chatMessageManager, never()).queue(any());
+	}
+
+	private static MemberData withNews(ApiAnnouncement... announcements)
+	{
+		var data = Fixtures.memberDownload(null);
+		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, Arrays.asList(announcements), null, null, null);
+	}
+
+	private static ApiAnnouncement news(String postedAt, String headline)
+	{
+		return Fixtures.with(Fixtures.announcement("A Mod", postedAt, headline + " and more"), "headline", headline);
+	}
+
+	/** Keeps the newest announcement told in chat, as the config would. */
+	private void keepAnnouncementMarks()
+	{
+		var mark = new String[]{""};
+		when(config.announcementsNoticed()).thenAnswer(call -> mark[0]);
+		doAnswer(call -> mark[0] = call.getArgument(0)).when(config).announcementsNoticed(any());
+	}
+
+	private List<String> chatMessages()
+	{
+		var messages = ArgumentCaptor.forClass(QueuedMessage.class);
+		verify(chatMessageManager, org.mockito.Mockito.atLeast(0)).queue(messages.capture());
+		return messages.getAllValues().stream().map(QueuedMessage::getRuneLiteFormattedMessage).collect(Collectors.toList());
+	}
+
+	@Test
+	public void anAnnouncementIsToldInChatOnceAndTheFirstDownloadOnlyTakesNote()
+	{
+		when(config.announcementNotice()).thenReturn(true);
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-06T09:00:00.000Z", "Old news")));
+		assertEquals(List.of(), chatMessages());
+
+		after(Duration.ofMinutes(30));
+		var raidNight = news("2026-12-07T10:00:00.000Z", "Raid night on Friday");
+		onDownloaded.accept(withNews(raidNight, news("2026-12-06T09:00:00.000Z", "Old news")));
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Sanguine announcement: ") && message.contains("Raid night on Friday"));
+
+		// told once, whether or not the panel was opened
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(withNews(raidNight));
+		verify(chatMessageManager, times(1)).queue(any());
+	}
+
+	@Test
+	public void manyNewAnnouncementsTakeTwoChatLines()
+	{
+		when(config.announcementNotice()).thenReturn(true);
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-01T12:00:00.000Z", "Told before")));
+
+		onDownloaded.accept(withNews(news("2026-12-07T11:00:00.000Z", "Newest"), news("2026-12-07T10:00:00.000Z", "Second"),
+			news("2026-12-07T09:00:00.000Z", "Third"), news("2026-12-01T12:00:00.000Z", "Told before")));
+
+		var messages = chatMessages();
+		assertEquals(2, messages.size());
+		assertTrue(messages.get(0), messages.get(0).contains("Newest"));
+		assertTrue(messages.get(1), messages.get(1).contains("2 more") && messages.get(1).contains("in the side panel"));
+	}
+
+	@Test
+	public void announcementsAreNotToldWhenTurnedOffNorAgainOnceTurnedOn()
+	{
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-06T09:00:00.000Z", "Old news")));
+		var raidNight = withNews(news("2026-12-07T10:00:00.000Z", "Raid night on Friday"));
+		onDownloaded.accept(raidNight);
+		when(config.announcementNotice()).thenReturn(true);
+		onDownloaded.accept(raidNight);
 
 		verify(chatMessageManager, never()).queue(any());
 	}

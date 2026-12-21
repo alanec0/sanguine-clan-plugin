@@ -1,5 +1,6 @@
 package com.sanguine;
 
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiBounty;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiMember;
@@ -497,19 +498,25 @@ class MemberOverview
 			var fresh = seenUpTo != null && posted != null && posted.isAfter(seenUpTo);
 			var footer = new Line((fresh ? "New - " : "") + announcement.getAuthor() + (posted == null ? "" : ", " + ago(posted, now, zone)),
 				fresh ? Tone.NEW : Tone.QUIET);
-			var headline = announcement.getHeadline();
-			if (headline == null || headline.isBlank())
+			if (announcement.getHeadline() == null || announcement.getHeadline().isBlank())
 			{
-				return new Post(cut(announcement.getText()), Tone.PLAIN, null, List.of(footer), announcement.getUrl());
+				return new Post(headline(announcement), Tone.PLAIN, null, List.of(footer), announcement.getUrl());
 			}
 			var facts = announcement.getFacts() == null ? Stream.<Line>empty() : announcement.getFacts().stream()
 				.filter(fact -> fact.getText() != null)
 				.map(fact -> fact.getPlace() == null ? Line.plain(cut(fact.getText()))
 					: new Line(ordinal(fact.getPlace()) + " " + cut(fact.getText()), Line.place(fact.getPlace())));
 			var more = Stream.of(announcement.getMoreFacts()).filter(count -> count > 0).map(count -> new Line("+" + count + " more", Tone.QUIET));
-			return new Post(cut(headline), Tone.PLAIN, null,
+			return new Post(headline(announcement), Tone.PLAIN, null,
 				Stream.of(facts, more, Stream.of(footer)).flatMap(lines -> lines).collect(Collectors.toUnmodifiableList()), announcement.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
+	}
+
+	/** What an announcement is about on one line: its headline, or for want of one the start of its text. */
+	static String headline(ApiAnnouncement announcement)
+	{
+		var headline = announcement.getHeadline();
+		return cut((headline == null || headline.isBlank() ? announcement.getText() : headline).replaceAll("\\s+", " "));
 	}
 
 	private static String cut(String text)
