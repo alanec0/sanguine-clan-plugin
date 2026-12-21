@@ -545,8 +545,8 @@ public class PluginBehaviourTest
 		var model = plugin.buildModel();
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
 		assertEquals("December Bingo", model.getOverview().getEvents().get(0).getTitle());
-		assertEquals(Collections.singletonList("Drop: Onyx"), model.getOverview().getRecentPoints().get(0).getDetails());
-		assertEquals(Collections.singletonList("Raid night"), model.getOverview().getAnnouncements().get(0).getDetails());
+		assertEquals(Collections.singletonList("Drop: Onyx"), model.getOverview().getRecentPoints().get(0).texts());
+		assertEquals(Collections.singletonList("Raid night"), model.getOverview().getAnnouncements().get(0).texts());
 		assertEquals(RECORDS.getApprovals(), model.getApprovals());
 		// what did arrive is the new download's: the member the earlier roster check is about
 		assertEquals(Collections.singletonList("Gone Away"), model.getRoster().getLeftClan());

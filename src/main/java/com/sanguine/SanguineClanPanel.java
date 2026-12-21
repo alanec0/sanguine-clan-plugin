@@ -44,6 +44,9 @@ class SanguineClanPanel extends PluginPanel
 {
 	/** The clan's red (#BB2C23), dimmed towards the panel's dark grey. */
 	private static final Color DIM_SANGUINE_RED = new Color(0x5D2420);
+	private static final Color GOLD = new Color(0xF2C94C);
+	private static final Color SILVER = new Color(0xC7CED6);
+	private static final Color BRONZE = new Color(0xD08A4E);
 	private static final int BORDER = 8;
 	private static final int BLOCK_PADDING = 8;
 	private static final int ICON_GAP = 8;
@@ -769,27 +772,52 @@ class SanguineClanPanel extends PluginPanel
 
 	private JPanel card(MemberOverview.Card card)
 	{
-		return block(card.getTitle(), card.getSprite(), card.getDetails());
+		return block(card.getTitle(), MemberOverview.Tone.PLAIN, card.getSprite(), card.getDetails());
 	}
 
 	/** A title that wraps, beside its sprite when it has one, over its details. */
-	private JPanel block(String title, Integer sprite, List<String> details)
+	private JPanel block(String title, MemberOverview.Tone titleTone, Integer sprite, List<MemberOverview.Line> details)
 	{
 		var block = block();
-		var heading = wrapped(title, Color.WHITE, sprite == null ? BLOCK_WIDTH : BLOCK_WIDTH - SPRITE_WIDTH - ICON_GAP);
+		var heading = wrapped(title, titleTone == MemberOverview.Tone.PLAIN ? Color.WHITE : color(titleTone),
+			sprite == null ? BLOCK_WIDTH : BLOCK_WIDTH - SPRITE_WIDTH - ICON_GAP);
 		if (sprite != null)
 		{
 			heading.setIconTextGap(ICON_GAP);
 			spriteManager.addSpriteTo(heading, sprite, 0);
 		}
 		block.add(heading);
-		details.forEach(detail -> block.add(wrapped(detail, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH)));
+		details.forEach(detail -> block.add(wrapped(detail.getText(), color(detail.getTone()), BLOCK_WIDTH)));
 		return block;
+	}
+
+	private static Color color(MemberOverview.Tone tone)
+	{
+		switch (tone)
+		{
+			case GOLD:
+			case REWARD:
+				return GOLD;
+			case SILVER:
+				return SILVER;
+			case BRONZE:
+				return BRONZE;
+			case YOU:
+				return Color.WHITE;
+			case GOOD:
+				return ColorScheme.PROGRESS_COMPLETE_COLOR;
+			case BAD:
+				return ColorScheme.PROGRESS_ERROR_COLOR;
+			case SOON:
+				return ColorScheme.BRAND_ORANGE;
+			default:
+				return ColorScheme.LIGHT_GRAY_COLOR;
+		}
 	}
 
 	private JPanel post(MemberOverview.Post post)
 	{
-		var block = block(post.getTitle(), post.getSprite(), post.getDetails());
+		var block = block(post.getTitle(), post.getTitleTone(), post.getSprite(), post.getDetails());
 		openOnClick(block, post.getUrl());
 		return block;
 	}

@@ -35,7 +35,7 @@ class ClanInfoBox extends InfoBox
 
 	static ClanInfoBox ofTask(BufferedImage image, Plugin plugin, MemberOverview.Card task)
 	{
-		var lines = Stream.concat(Stream.of("Sanguine slayer task: " + task.getTitle()), task.getDetails().stream())
+		var lines = Stream.concat(Stream.of("Sanguine slayer task: " + task.getTitle()), task.texts().stream())
 			.collect(Collectors.toUnmodifiableList());
 		return new ClanInfoBox(image, plugin, "SanguineSlayerTask", task, task.getSprite(), null, lines);
 	}

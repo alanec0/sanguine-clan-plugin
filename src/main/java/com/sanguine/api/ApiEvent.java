@@ -7,14 +7,12 @@ import lombok.Value;
 @Value
 public class ApiEvent
 {
-	/** {@link Standings#getUnit()} for experience; anything else counts kills or completions. */
-	public static final String XP = "xp";
-
 	@Value
 	public static class Competitor
 	{
 		String rsn;
-		long gained;
+		/** Whole for experience, kills and scores; EHB and EHP have decimals. */
+		double gained;
 		/** Shared by everyone on the same gain. */
 		int rank;
 	}
@@ -23,6 +21,7 @@ public class ApiEvent
 	@Value
 	public static class Standings
 	{
+		/** What {@code gained} counts: xp, kc, score, ehb or ehp. */
 		String unit;
 		/** Everyone with any gain. */
 		int competitors;

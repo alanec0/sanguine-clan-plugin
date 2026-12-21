@@ -11,6 +11,7 @@ import com.sanguine.api.ApiTask;
 import com.sanguine.api.MemberData;
 import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -41,6 +42,44 @@ class MemberOverview
 	/** Where /submitraid is run. */
 	static final String RAID_CHANNEL = "#team-raid-submissions";
 
+	/** What a line says beyond its words; the panel gives each its colour. */
+	enum Tone
+	{
+		PLAIN,
+		/** First, second and third place. */
+		GOLD,
+		SILVER,
+		BRONZE,
+		/** The member's own place. */
+		YOU,
+		/** Points gained, or something the member can do now. */
+		GOOD,
+		/** Points lost. */
+		BAD,
+		/** Ends within a day. */
+		SOON,
+		/** Clan points to be won. */
+		REWARD,
+	}
+
+	@Value
+	static class Line
+	{
+		String text;
+		Tone tone;
+
+		static Line plain(String text)
+		{
+			return new Line(text, Tone.PLAIN);
+		}
+
+		/** The tone of a place on a board: a medal for the first three. */
+		static Tone place(long rank)
+		{
+			return rank == 1 ? Tone.GOLD : rank == 2 ? Tone.SILVER : rank == 3 ? Tone.BRONZE : Tone.PLAIN;
+		}
+	}
+
 	@Value
 	static class Card
 	{
@@ -49,12 +88,17 @@ class MemberOverview
 		String title;
 		/** Boss sprite id; null when RuneLite has none. */
 		Integer sprite;
-		List<String> details;
+		List<Line> details;
+
+		List<String> texts()
+		{
+			return MemberOverview.texts(details);
+		}
 
 		/** A bounty's reward and deadline, to follow its title. */
 		String terms()
 		{
-			return ". " + String.join(". ", details.subList(0, Math.min(2, details.size()))) + ".";
+			return ". " + String.join(". ", texts().subList(0, Math.min(2, details.size()))) + ".";
 		}
 	}
 
@@ -63,11 +107,28 @@ class MemberOverview
 	static class Post
 	{
 		String title;
+		Tone titleTone;
 		/** Sprite id of the boss, skill or raid it is about; null for anything else. */
 		Integer sprite;
-		List<String> details;
+		List<Line> details;
 		/** A web page with the rest of it; null when there is none. */
 		String url;
+
+		/** A post with nothing but plain text. */
+		static Post plain(String title, Integer sprite, List<String> details, String url)
+		{
+			return new Post(title, Tone.PLAIN, sprite, details.stream().map(Line::plain).collect(Collectors.toUnmodifiableList()), url);
+		}
+
+		List<String> texts()
+		{
+			return MemberOverview.texts(details);
+		}
+	}
+
+	private static List<String> texts(List<Line> lines)
+	{
+		return lines.stream().map(Line::getText).collect(Collectors.toUnmodifiableList());
 	}
 
 	/** A slayer button, kept on the panel and disabled with the reason while it cannot be pressed. */
@@ -257,8 +318,8 @@ class MemberOverview
 	{
 		var free = instant(task.getFreeNewTaskAt());
 		var freeFrom = Stream.ofNullable(free)
-			.map(from -> from.isAfter(now) ? "Free new task from " + format(from, now, zone) : "A free new task is available");
-		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()), Stream.concat(rules(task), freeFrom).collect(Collectors.toUnmodifiableList()));
+			.map(from -> from.isAfter(now) ? Line.plain("Free new task from " + format(from, now, zone)) : new Line("A free new task is available", Tone.GOOD));
+		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()), Stream.concat(rules(task).map(Line::plain), freeFrom).collect(Collectors.toUnmodifiableList()));
 	}
 
 	private static List<String> slayerNotes(ApiSlayer slayer, Instant now, ZoneId zone)
@@ -286,14 +347,14 @@ class MemberOverview
 			.map(partner ->
 			{
 				var last = instant(partner.getLastRaidAt());
-				return new Post(partner.getRsn(), Metrics.sprite(partner.getLastRaidMetric()), List.of(
+				return Post.plain(partner.getRsn(), Metrics.sprite(partner.getLastRaidMetric()), List.of(
 					count(partner.getRaids(), "raid"),
 					"Last: " + partner.getLastRaid() + (last == null ? "" : ", " + day(last, now, zone))), null);
 			})
 			.collect(Collectors.toUnmodifiableList());
 		var submitted = raids.getRaids() == 0 ? "No raids yet."
 			: count(raids.getRaids(), "raid") + (partners.isEmpty() ? "" : " with " + count(partners.size(), "clanmate")) + ".";
-		var submit = new Post("/submitraid in " + RAID_CHANNEL, null, List.of("Clan points for raids with clanmates."), raids.getSubmitUrl());
+		var submit = Post.plain("/submitraid in " + RAID_CHANNEL, null, List.of("Clan points for raids with clanmates."), raids.getSubmitUrl());
 		return new RaidHistory(submitted, submit, partners);
 	}
 
@@ -305,14 +366,38 @@ class MemberOverview
 		}
 		return data.getEvents().stream().map(event ->
 		{
-			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> "Ends " + format(end, now, zone));
-			return new Post(event.getTitle(), Metrics.sprite(event.getMetric()),
+			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> ends(end, now, zone));
+			return new Post(event.getTitle(), Tone.PLAIN, Metrics.sprite(event.getMetric()),
 				Stream.concat(ends, standings(event.getStandings())).collect(Collectors.toUnmodifiableList()), event.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
 	}
 
+	/** When something ends, marked when that is within a day. */
+	private static Line ends(Instant end, Instant now, ZoneId zone)
+	{
+		return new Line("Ends " + format(end, now, zone), end.isAfter(now) && end.isBefore(now.plus(Duration.ofDays(1))) ? Tone.SOON : Tone.PLAIN);
+	}
+
+	/** A competition gain with its unit; a unit the plugin does not know is left off. */
+	private static String gain(double gained, String unit)
+	{
+		var whole = QuantityFormatter.quantityToStackSize((long) gained);
+		switch (unit == null ? "" : unit)
+		{
+			case "xp":
+				return whole + " XP";
+			case "kc":
+				return whole + " kc";
+			case "ehb":
+			case "ehp":
+				return String.format(Locale.ENGLISH, "%.1f %S", gained, unit);
+			default:
+				return whole;
+		}
+	}
+
 	/** The top of a competition and the member's place in it, one line each. */
-	private static Stream<String> standings(ApiEvent.Standings standings)
+	private static Stream<Line> standings(ApiEvent.Standings standings)
 	{
 		if (standings == null || standings.getTop() == null)
 		{
@@ -320,14 +405,15 @@ class MemberOverview
 		}
 		if (standings.getCompetitors() == 0)
 		{
-			return Stream.of("No gains yet.");
+			return Stream.of(Line.plain("No gains yet."));
 		}
-		var unit = ApiEvent.XP.equals(standings.getUnit()) ? " XP" : " kc";
-		Function<ApiEvent.Competitor, String> gained = competitor -> QuantityFormatter.quantityToStackSize(competitor.getGained()) + unit;
+		Function<ApiEvent.Competitor, String> gained = competitor -> gain(competitor.getGained(), standings.getUnit());
 		var you = standings.getYou();
 		return Stream.concat(
-			standings.getTop().stream().map(competitor -> competitor.getRank() + ". " + competitor.getRsn() + ": " + gained.apply(competitor)),
-			Stream.of(you == null ? "You: no gain yet" : "You: #" + you.getRank() + " of " + standings.getCompetitors() + ", " + gained.apply(you)));
+			standings.getTop().stream().map(competitor ->
+				new Line(competitor.getRank() + ". " + competitor.getRsn() + ": " + gained.apply(competitor), Line.place(competitor.getRank()))),
+			Stream.of(you == null ? Line.plain("You: no gain yet")
+				: new Line("You: #" + you.getRank() + " of " + standings.getCompetitors() + ", " + gained.apply(you), Tone.YOU)));
 	}
 
 	private static List<Post> recentPoints(MemberData data, Instant now, ZoneId zone)
@@ -341,8 +427,8 @@ class MemberOverview
 			var at = instant(change.getAt());
 			var amount = (change.getPoints() > 0 ? "+" : "")
 				+ count(change.getPoints(), ApiPointChange.CLAN_POINTS.equals(change.getBucket()) ? "clan point" : "point");
-			return new Post(at == null ? amount : amount + ", " + format(at, now, zone), Metrics.sprite(change.getMetric()),
-				List.of(change.getDescription()), null);
+			return new Post(at == null ? amount : amount + ", " + format(at, now, zone), change.getPoints() < 0 ? Tone.BAD : Tone.GOOD,
+				Metrics.sprite(change.getMetric()), List.of(Line.plain(change.getDescription())), null);
 		}).collect(Collectors.toUnmodifiableList());
 	}
 
@@ -356,12 +442,17 @@ class MemberOverview
 		}
 		var ranked = monthly.getStandings();
 		var leaders = ranked.stream().limit(LEADERS)
-			.map(standing -> place(standing.getPoints(), ranked) + ". " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()))
+			.map(standing ->
+			{
+				var place = place(standing.getPoints(), ranked);
+				var tone = place > 3 && id.equals(standing.getDiscordId()) ? Tone.YOU : Line.place(place);
+				return new Line(place + ". " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()), tone);
+			})
 			.collect(Collectors.toUnmodifiableList());
 		var title = ranked.stream().filter(standing -> id.equals(standing.getDiscordId())).findFirst()
 			.map(own -> "You are #" + place(own.getPoints(), ranked) + " of " + ranked.size() + " in " + monthly.getMonth())
 			.orElse("No points yet in " + monthly.getMonth());
-		return new Post(title, null, leaders, null);
+		return new Post(title, Tone.PLAIN, null, leaders, null);
 	}
 
 	/** The token owner's record, when it has points. */
@@ -389,7 +480,7 @@ class MemberOverview
 		{
 			var posted = instant(announcement.getPostedAt());
 			var text = announcement.getText();
-			return new Post(
+			return Post.plain(
 				posted == null ? announcement.getAuthor() : announcement.getAuthor() + ", " + format(posted, now, zone),
 				null,
 				List.of(text.length() > ANNOUNCEMENT_LENGTH ? text.substring(0, ANNOUNCEMENT_LENGTH).trim() + "..." : text),
@@ -402,11 +493,11 @@ class MemberOverview
 		var reward = count(bounty.getRewardClanPoints(), "clan point");
 		var ends = instant(bounty.getExpiresAt());
 		var terms = Stream.of(
-				bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward,
-				bounty.getExpiresAt() == null ? "Open until claimed" : ends == null ? null : "Ends " + format(ends, now, zone))
+				new Line(bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward, Tone.REWARD),
+				bounty.getExpiresAt() == null ? Line.plain("Open until claimed") : ends == null ? null : ends(ends, now, zone))
 			.filter(Objects::nonNull);
 		return new Card(bounty.getId(), bounty.getTask().getBoss(), Metrics.bossSprite(bounty.getTask().getMetric()),
-			Stream.concat(terms, rules(bounty.getTask())).collect(Collectors.toUnmodifiableList()));
+			Stream.concat(terms, rules(bounty.getTask()).map(Line::plain)).collect(Collectors.toUnmodifiableList()));
 	}
 
 	private static List<Stat> stats(MemberData data)
