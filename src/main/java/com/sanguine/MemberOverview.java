@@ -44,7 +44,7 @@ class MemberOverview
 	/** Where /submitraid is run. */
 	static final String RAID_CHANNEL = "#team-raid-submissions";
 
-	/** What a line says beyond its words; the panel gives each its colour. */
+	/** How the panel colours a line. */
 	enum Tone
 	{
 		PLAIN,
@@ -62,7 +62,7 @@ class MemberOverview
 		SOON,
 		/** Clan points to be won. */
 		REWARD,
-		/** Who posted and when: there, but out of the way. */
+		/** Who posted and when. */
 		QUIET,
 		/** Posted since the member last looked. */
 		NEW,
@@ -79,7 +79,7 @@ class MemberOverview
 			return new Line(text, Tone.PLAIN);
 		}
 
-		/** The tone of a place on a board: its own for each of the first three. */
+		/** 1st, 2nd and 3rd each have their own tone; any other place is plain. */
 		static Tone place(long rank)
 		{
 			return rank == 1 ? Tone.FIRST : rank == 2 ? Tone.SECOND : rank == 3 ? Tone.THIRD : Tone.PLAIN;
@@ -390,7 +390,7 @@ class MemberOverview
 		return new Line("Ends " + until(end, now, zone), end.isAfter(now) && end.isBefore(now.plus(Duration.ofDays(1))) ? Tone.SOON : Tone.PLAIN);
 	}
 
-	/** A competition gain with its unit; a unit the plugin does not know is left off. */
+	/** A competition gain with its unit; a score, or a unit the plugin does not know, has none. */
 	private static String gain(double gained, String unit)
 	{
 		var whole = QuantityFormatter.quantityToStackSize((long) gained);
@@ -417,7 +417,7 @@ class MemberOverview
 		}
 		if (standings.getCompetitors() == 0)
 		{
-			return Stream.of(Line.plain("No gains yet."));
+			return Stream.of(Line.plain("No gains yet"));
 		}
 		Function<ApiEvent.Competitor, String> gained = competitor -> gain(competitor.getGained(), standings.getUnit());
 		var you = standings.getYou();
@@ -482,10 +482,7 @@ class MemberOverview
 		return 1 + ranked.stream().filter(other -> other.getPoints() > points).count();
 	}
 
-	/**
-	 * Each announcement as its headline over its key lines, a place by its number, with who posted
-	 * it and when underneath. One the API sent no headline for shows the start of its text.
-	 */
+	/** Each announcement as its headline and key lines, with who posted it and when. Without a headline, the start of its text. */
 	private static List<Post> announcements(MemberData data, Instant now, ZoneId zone, Instant seenUpTo)
 	{
 		if (data.getAnnouncements() == null)
@@ -508,11 +505,11 @@ class MemberOverview
 					: new Line(ordinal(fact.getPlace()) + " " + cut(fact.getText()), Line.place(fact.getPlace())));
 			var more = Stream.of(announcement.getMoreFacts()).filter(count -> count > 0).map(count -> new Line("+" + count + " more", Tone.QUIET));
 			return new Post(headline(announcement), Tone.PLAIN, null,
-				Stream.of(facts, more, Stream.of(footer)).flatMap(lines -> lines).collect(Collectors.toUnmodifiableList()), announcement.getUrl());
+				Stream.of(facts, more, Stream.of(footer)).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()), announcement.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
 	}
 
-	/** What an announcement is about on one line: its headline, or for want of one the start of its text. */
+	/** Its headline on one line, or the start of its text when it has none. */
 	static String headline(ApiAnnouncement announcement)
 	{
 		var headline = announcement.getHeadline();
@@ -536,7 +533,7 @@ class MemberOverview
 		var claims = bounty.getClaims() == null ? List.<ApiBounty.Claim>of() : bounty.getClaims();
 		var claimed = IntStream.range(0, claims.size()).mapToObj(i -> claimLine(i + 1, claims.get(i)));
 		return new Card(bounty.getId(), bounty.getTask().getBoss(), Metrics.bossSprite(bounty.getTask().getMetric()),
-			Stream.of(terms, claimed, rules(bounty.getTask()).map(Line::plain)).flatMap(lines -> lines).collect(Collectors.toUnmodifiableList()));
+			Stream.of(terms, claimed, rules(bounty.getTask()).map(Line::plain)).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()));
 	}
 
 	/** "1st Zezima: Tanzanite fang", or "2nd You: ..." for the member's own claim. */
@@ -735,7 +732,8 @@ class MemberOverview
 	/** "3h ago" or "2d ago" for a time within the past week, rounded down; otherwise its day. */
 	static String ago(Instant time, Instant now, ZoneId zone)
 	{
-		var since = Duration.between(time, now);
+		// a clock a little behind the server's would put a post just made in the future
+		var since = Duration.between(time, now).isNegative() ? Duration.ZERO : Duration.between(time, now);
 		if (!withinAWeek(since))
 		{
 			return day(time, now, zone);

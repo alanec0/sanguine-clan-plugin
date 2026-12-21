@@ -297,7 +297,7 @@ public class MemberOverviewTest
 
 		assertEquals(Arrays.asList("1st Lynx Titan: 1.25M XP", "2nd Zezima: 182K XP", "2nd Other: 182K XP", "You: 2nd of 37, 182K XP"), events.get(0).texts());
 		assertEquals(Arrays.asList("1st Lynx Titan: 1.25M kc", "You: no gain yet"), events.get(1).texts());
-		assertEquals(Collections.singletonList("No gains yet."), events.get(2).texts());
+		assertEquals(Collections.singletonList("No gains yet"), events.get(2).texts());
 		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.SECOND, Tone.YOU), events.get(0).getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
 	}
 
@@ -395,6 +395,8 @@ public class MemberOverviewTest
 		assertEquals("in 1d", MemberOverview.until(NOW.plus(Duration.ofHours(24)), NOW, ZoneOffset.UTC));
 		assertEquals("in 45m", MemberOverview.until(NOW.plus(Duration.ofMinutes(45)), NOW, ZoneOffset.UTC));
 		assertEquals("14 Dec 12:00", MemberOverview.until(NOW.plus(Duration.ofDays(7)), NOW, ZoneOffset.UTC));
+		// a post a little ahead of this clock was still just made
+		assertEquals("1m ago", MemberOverview.ago(NOW.plusSeconds(20), NOW, ZoneOffset.UTC));
 	}
 
 	@Test

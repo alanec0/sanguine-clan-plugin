@@ -40,6 +40,6 @@ public class ApiEvent
 	String endsAt;
 	/** Where to follow it; null when it has no page. */
 	String url;
-	/** Null for an event run on no competition, and when the API could not read one. */
+	/** Null when the event has no competition, or the API could not read it. */
 	Standings standings;
 }

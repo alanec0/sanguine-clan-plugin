@@ -23,7 +23,7 @@ public class ApiAnnouncement
 	String text;
 	/** What the post is about; null from an API that sends none. */
 	String headline;
-	/** Up to three lines with its point; null from an API that sends none. */
+	/** Up to three key lines; null from an API that sends none. */
 	List<Fact> facts;
 	/** How many more such lines the post has. */
 	int moreFacts;

@@ -96,7 +96,7 @@ public class SanguineClanPlugin extends Plugin
 	private static final int RECHECK_TICKS = 100;
 	// the characters an HTTP header value may contain
 	private static final Pattern SENDABLE_TOKEN = Pattern.compile("[\\x21-\\x7e]+");
-	/** e.g. "9:55 AM EST": the zone, since clanmates compare times across them. */
+	/** e.g. "9:55 AM EST". */
 	private static final DateTimeFormatter UPDATED_TIME = DateTimeFormatter.ofPattern("h:mm a z", Locale.ENGLISH);
 
 	@Inject
@@ -839,10 +839,8 @@ public class SanguineClanPlugin extends Plugin
 	}
 
 	/**
-	 * Says in chat, in two lines at most, what was announced since the last download, this
-	 * session or an earlier one, so a member who never opens the panel still hears of it. The
-	 * mark is kept in the config; the first download without one only sets it, so nobody is
-	 * handed a backlog.
+	 * Tells chat, in two lines at most, about announcements posted since the newest one noticed,
+	 * across sessions. The first download only sets the mark, so there is no backlog.
 	 */
 	private void announceAnnouncements()
 	{
@@ -865,7 +863,7 @@ public class SanguineClanPlugin extends Plugin
 		fresh.stream().limit(fresh.size() > 2 ? 1 : 2).forEach(announcement -> say("Sanguine announcement: ", MemberOverview.headline(announcement), ""));
 		if (fresh.size() > 2)
 		{
-			say("", (fresh.size() - 1) + " more", " new Sanguine announcements in the side panel.");
+			say("", (fresh.size() - 1) + " more", " Sanguine announcements in the side panel.");
 		}
 	}
 
@@ -989,7 +987,7 @@ public class SanguineClanPlugin extends Plugin
 		publish();
 	}
 
-	/** What was on show has been seen: announcements are marked new only until the panel is closed. */
+	/** Marks the announcements shown as seen, so they stop being New. */
 	void panelClosed()
 	{
 		var seen = announcementsSeen();

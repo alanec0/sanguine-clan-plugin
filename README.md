@@ -27,15 +27,15 @@ you're on the mod team.
   asks before replacing a task, and the new one still gets posted in the slayer channel.
   Buy skips with clan points, same as `/slayer buy-skip`.
 - **Bounties:** every open bounty with the boss, reward, winners left, when it ends, who
-  has claimed it so far and with what (your own claim shows as You), and what counts.
+  has claimed it and with what, and what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
   votes that pick them, learner raids, a slayer competition, a tile race or bingo) and when
   each ends, with the icon of the week's boss, skill or raid. A weekly event shows its top 3
   and your place, from Wise Old Man. Click one to open its page,
   or a vote to open its poll in Discord.
 - **Announcements:** the last few things staff posted in the Discord's announcements and
-  events channels, and the bot's results posts, each as its headline and key lines
-  (placings, dates, bullets). Ones posted since you last closed the panel are marked New.
+  events channels, and the bot's results posts, each as its headline and key lines. Ones
+  posted since you last closed the panel are marked New.
   Click one to open it in Discord.
 - **History tab:** your last five point changes (how many points or clan points, when, and
   what each was for), the top ten on this month's points board with your own place on it,
@@ -47,8 +47,8 @@ you're on the mod team.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
   (also one from the last day that you weren't logged in for), when a new task is free, and
-  when there are new announcements, including ones posted while you were logged out (two
-  lines at most). Only you see them.
+  when there are new announcements, including ones posted while you were logged out. Only
+  you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, Recent points and so on) to hide it; click again to bring it

@@ -15,10 +15,7 @@ import net.runelite.client.ui.overlay.infobox.InfoBox;
 class ClanInfoBox extends InfoBox
 {
 	private final String name;
-	/**
-	 * What the box stands for: the task's boss, or which bounties are open. A box with the same key
-	 * stays on screen and only takes the newer tooltip, whose times move on by themselves.
-	 */
+	/** The task's boss, or the open bounties' ids. A box with the same key stays and only gets the new tooltip. */
 	@Getter
 	private final Object key;
 	/** Sprite to draw instead of the placeholder image; null to keep the image. */

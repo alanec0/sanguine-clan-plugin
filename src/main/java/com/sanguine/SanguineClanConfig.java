@@ -135,7 +135,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "announcementNotice",
 		name = "Chat notice for announcements",
-		description = "Chat message for new announcements, including ones posted while you were logged out",
+		description = "Chat message for new announcements, also ones posted while you were logged out",
 		section = memberSection,
 		position = 3
 	)

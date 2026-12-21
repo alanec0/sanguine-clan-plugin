@@ -918,7 +918,6 @@ class SanguineClanPanel extends PluginPanel
 		return "Copy to paste in Discord: " + command;
 	}
 
-	/** A single-line label. The text comes from the API, so HTML rendering is disabled. */
 	/** A filled triangle: pointing down for an open section, right for a collapsed one. */
 	private static ImageIcon arrow(boolean down, Color color)
 	{
@@ -932,6 +931,7 @@ class SanguineClanPanel extends PluginPanel
 		return new ImageIcon(image);
 	}
 
+	/** A single-line label. The text comes from the API, so HTML rendering is disabled. */
 	private static JLabel line(String text, Color color)
 	{
 		var label = new JLabel();

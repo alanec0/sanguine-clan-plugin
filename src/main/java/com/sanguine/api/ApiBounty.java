@@ -10,7 +10,7 @@ public class ApiBounty
 	@Value
 	public static class Claim
 	{
-		/** The account the drop came on; null when the API knows no name for it. */
+		/** The account that got the drop; null when the API has no name for it. */
 		String rsn;
 		String item;
 		/** The caller's own claim. */
