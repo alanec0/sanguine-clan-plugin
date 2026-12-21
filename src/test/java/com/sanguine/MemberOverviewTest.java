@@ -394,7 +394,7 @@ public class MemberOverviewTest
 		assertEquals("in 4h", MemberOverview.until(NOW.plus(Duration.ofMinutes(181)), NOW, ZoneOffset.UTC));
 		assertEquals("in 1d", MemberOverview.until(NOW.plus(Duration.ofHours(24)), NOW, ZoneOffset.UTC));
 		assertEquals("in 45m", MemberOverview.until(NOW.plus(Duration.ofMinutes(45)), NOW, ZoneOffset.UTC));
-		assertEquals("14 Dec 12:00", MemberOverview.until(NOW.plus(Duration.ofDays(7)), NOW, ZoneOffset.UTC));
+		assertEquals("14 Dec 12:00 PM", MemberOverview.until(NOW.plus(Duration.ofDays(7)), NOW, ZoneOffset.UTC));
 		// a post a little ahead of this clock was still just made
 		assertEquals("1m ago", MemberOverview.ago(NOW.plusSeconds(20), NOW, ZoneOffset.UTC));
 	}
@@ -448,7 +448,7 @@ public class MemberOverviewTest
 		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1, null));
 
 		assertNull(overview.getSlayerTask());
-		assertEquals(Arrays.asList("No task in hand.", "1 task completed, 1 skip", "Winter Slayer ends 14 Dec 12:00"), overview.getSlayerNotes());
+		assertEquals(Arrays.asList("No task in hand.", "1 task completed, 1 skip", "Winter Slayer ends 14 Dec 12:00 PM"), overview.getSlayerNotes());
 		// there is no task to lose, so nothing to ask before it is sent
 		assertEquals(new MemberOverview.TaskAction(false, "Get a task", null, null, null), overview.getTaskAction());
 		// a competition sells no skips, and the button says so

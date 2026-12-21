@@ -33,8 +33,8 @@ import net.runelite.client.util.QuantityFormatter;
 @Value
 class MemberOverview
 {
-	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-	private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+	private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("d MMM h:mm a", Locale.ENGLISH);
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
 	private static final DateTimeFormatter DAY_AND_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 	/** How much of an announcement line the panel shows; the rest is a click away in Discord. */

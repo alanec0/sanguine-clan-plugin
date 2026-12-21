@@ -1257,7 +1257,7 @@ public class PluginBehaviourTest
 		onDownloaded.accept(withEvents(events));
 
 		var message = onlyChatMessage();
-		assertTrue(message, message.contains("Raid of the Week vote") && message.contains(", ends 8 Dec 09:00."));
+		assertTrue(message, message.contains("Raid of the Week vote") && message.contains(", ends 8 Dec 9:00 AM."));
 
 		after(Duration.ofMinutes(30));
 		onDownloaded.accept(withEvents(events));
