@@ -1,6 +1,7 @@
 package com.sanguine;
 
 import com.google.inject.Provides;
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.Credentials;
@@ -15,6 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -22,8 +24,10 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
@@ -92,7 +96,8 @@ public class SanguineClanPlugin extends Plugin
 	private static final int RECHECK_TICKS = 100;
 	// the characters an HTTP header value may contain
 	private static final Pattern SENDABLE_TOKEN = Pattern.compile("[\\x21-\\x7e]+");
-	private static final DateTimeFormatter UPDATED_TIME = DateTimeFormatter.ofPattern("HH:mm");
+	/** e.g. "9:55 AM EST". */
+	private static final DateTimeFormatter UPDATED_TIME = DateTimeFormatter.ofPattern("h:mm a z", Locale.ENGLISH);
 
 	@Inject
 	private Client client;
@@ -205,6 +210,7 @@ public class SanguineClanPlugin extends Plugin
 			action -> clientThread.invokeLater(() -> taskPressed(action)),
 			order -> clientThread.invokeLater(() -> buySkipsPressed(order)),
 			title -> clientThread.invokeLater(() -> toggleSection(title)),
+			() -> clientThread.invokeLater(this::panelClosed),
 			spriteManager);
 		navigationButton = NavigationButton.builder()
 			.tooltip("Sanguine Clan")
@@ -469,6 +475,7 @@ public class SanguineClanPlugin extends Plugin
 			compareRoster();
 			announceBounties();
 			announceEvents();
+			announceAnnouncements();
 			announceApprovals();
 			announceFreeTask();
 			// only now is it known whether the token may upload
@@ -831,6 +838,35 @@ public class SanguineClanPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * Tells chat, in two lines at most, about announcements posted since the newest one noticed,
+	 * across sessions. The first download only sets the mark, so there is no backlog.
+	 */
+	private void announceAnnouncements()
+	{
+		var noticed = MemberOverview.instant(config.announcementsNoticed());
+		// the API lists them newest first
+		var fresh = memberData.getAnnouncements() == null || noticed == null ? List.<ApiAnnouncement>of() : memberData.getAnnouncements().stream()
+			.filter(announcement ->
+			{
+				var posted = MemberOverview.instant(announcement.getPostedAt());
+				return posted != null && posted.isAfter(noticed);
+			})
+			.collect(Collectors.toUnmodifiableList());
+		newestAnnouncement()
+			.filter(newest -> noticed == null || newest.isAfter(noticed))
+			.ifPresent(newest -> config.announcementsNoticed(newest.toString()));
+		if (!config.announcementNotice())
+		{
+			return;
+		}
+		fresh.stream().limit(fresh.size() > 2 ? 1 : 2).forEach(announcement -> say("Sanguine announcement: ", MemberOverview.headline(announcement), ""));
+		if (fresh.size() > 2)
+		{
+			say("", (fresh.size() - 1) + " more", " Sanguine announcements in the side panel.");
+		}
+	}
+
 	/** Announces a staff queue that has grown since it was last seen; on the first look, any that is not empty. */
 	private void announceApprovals()
 	{
@@ -899,26 +935,28 @@ public class SanguineClanPlugin extends Plugin
 	}
 
 	/**
-	 * Replaces {@code box} unless it already shows {@code wanted}.
+	 * Replaces {@code box} unless it already stands for the same thing, in which case it only takes
+	 * the newer tooltip.
 	 *
 	 * @param wanted the data to show; null for no box
 	 * @return the box now on screen; null for none
 	 */
 	private ClanInfoBox onScreen(ClanInfoBox box, Object wanted, Supplier<ClanInfoBox> make)
 	{
-		if (Objects.equals(box == null ? null : box.getShown(), wanted))
+		var made = wanted == null ? null : make.get();
+		if (box != null && made != null && box.getKey().equals(made.getKey()))
 		{
+			box.setTooltip(made.getTooltip());
 			return box;
 		}
 		if (box != null)
 		{
 			infoBoxManager.removeInfoBox(box);
 		}
-		if (wanted == null)
+		if (made == null)
 		{
 			return null;
 		}
-		var made = make.get();
 		if (made.getSprite() != null)
 		{
 			spriteManager.getSpriteAsync(made.getSprite(), 0, made);
@@ -949,6 +987,33 @@ public class SanguineClanPlugin extends Plugin
 		publish();
 	}
 
+	/** Marks the announcements shown as seen, so they stop being New. */
+	void panelClosed()
+	{
+		var seen = announcementsSeen();
+		newestAnnouncement()
+			.filter(newest -> seen == null || newest.isAfter(seen))
+			.ifPresent(newest ->
+			{
+				config.announcementsSeen(newest.toString());
+				publish();
+			});
+	}
+
+	private Optional<Instant> newestAnnouncement()
+	{
+		return memberData == null || memberData.getAnnouncements() == null ? Optional.empty() : memberData.getAnnouncements().stream()
+			.map(announcement -> MemberOverview.instant(announcement.getPostedAt()))
+			.filter(Objects::nonNull)
+			.max(Comparator.naturalOrder());
+	}
+
+	/** Null until the panel has been closed once, so a first look marks nothing new. */
+	private Instant announcementsSeen()
+	{
+		return MemberOverview.instant(config.announcementsSeen());
+	}
+
 	private Set<String> collapsedSections()
 	{
 		return Arrays.stream(config.collapsedSections().split("\n"))
@@ -965,7 +1030,7 @@ public class SanguineClanPlugin extends Plugin
 			.lookupRankIcon(rankIcon(lookedUp));
 		if (memberData != null)
 		{
-			var overview = MemberOverview.of(memberData, clock.instant(), clock.getZone());
+			var overview = MemberOverview.of(memberData, clock.instant(), clock.getZone(), announcementsSeen());
 			model.dataLine("Updated " + time(lastSync))
 				.accountName(syncedAccount)
 				.rankIcon(rankIcon(clanTitle(syncedAccount)))
@@ -987,7 +1052,6 @@ public class SanguineClanPlugin extends Plugin
 		var today = LocalDate.now(clock);
 		var guests = guests();
 		model.staff(true)
-			.dataLine(directory.getMembers().size() + " members, updated " + time(lastSync))
 			.uploadLine(uploadLine())
 			.lookup(lookupQuery == null ? null : MemberLookup.find(lookupQuery, directory, roster, raids(), today))
 			.approvals(directory.getApprovals())
@@ -1111,7 +1175,12 @@ public class SanguineClanPlugin extends Plugin
 
 	private String time(Instant instant)
 	{
-		return UPDATED_TIME.format(instant.atZone(clock.getZone()));
+		return updatedTime(instant, clock.getZone());
+	}
+
+	static String updatedTime(Instant instant, ZoneId zone)
+	{
+		return UPDATED_TIME.format(instant.atZone(zone));
 	}
 
 	/** Whole days since the API was last sent a roster, this client's own uploads counted; null when it has none. */

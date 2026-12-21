@@ -102,13 +102,13 @@ final class Fixtures
 	/** A bounty of 10 clan points for one winner. */
 	static ApiBounty bounty(String id, ApiTask task, String expiresAt)
 	{
-		return new ApiBounty(id, task, 10, 1, 1, expiresAt);
+		return new ApiBounty(id, task, 10, 1, 1, expiresAt, null);
 	}
 
 	/** @param metric null for an event that is about no one boss, skill or raid */
 	static ApiEvent event(String title, String metric, String endsAt, String url)
 	{
-		return new ApiEvent(title, metric, null, endsAt, url);
+		return new ApiEvent(title, metric, null, endsAt, url, null);
 	}
 
 	static ApiEvent began(ApiEvent event, String startsAt)
@@ -145,7 +145,7 @@ final class Fixtures
 
 	static ApiAnnouncement announcement(String author, String postedAt, String text)
 	{
-		return new ApiAnnouncement(author, postedAt, text, "https://discord.com/channels/9/30/100");
+		return new ApiAnnouncement(author, postedAt, text, null, null, 0, "https://discord.com/channels/9/30/100");
 	}
 
 	/** The standing event, four tasks done and two skips in hand. */

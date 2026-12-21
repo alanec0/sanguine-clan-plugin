@@ -133,11 +133,23 @@ public interface SanguineClanConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "announcementNotice",
+		name = "Chat notice for announcements",
+		description = "Chat message for new announcements, also ones posted while you were logged out",
+		section = memberSection,
+		position = 3
+	)
+	default boolean announcementNotice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "taskInfoBox",
 		name = "Slayer task infobox",
 		description = "Show your slayer task as an infobox",
 		section = memberSection,
-		position = 3
+		position = 4
 	)
 	default boolean taskInfoBox()
 	{
@@ -149,7 +161,7 @@ public interface SanguineClanConfig extends Config
 		name = "Bounty infobox",
 		description = "Infobox while a bounty is open. Hover to list them.",
 		section = memberSection,
-		position = 4
+		position = 5
 	)
 	default boolean bountyInfoBox()
 	{
@@ -162,7 +174,7 @@ public interface SanguineClanConfig extends Config
 		description = "Adds \"Sanguine lookup\" to player right-click menus in chat and the clan and friends lists."
 			+ " Shows points, slayer tasks, alts and raids with you. Staff also see clan records.",
 		section = memberSection,
-		position = 5
+		position = 6
 	)
 	default boolean lookupMenu()
 	{
@@ -170,6 +182,44 @@ public interface SanguineClanConfig extends Config
 	}
 
 	String COLLAPSED_SECTIONS = "collapsedSections";
+	String ANNOUNCEMENTS_SEEN = "announcementsSeen";
+	String ANNOUNCEMENTS_NOTICED = "announcementsNoticed";
+
+	@ConfigItem(
+		keyName = ANNOUNCEMENTS_SEEN,
+		name = "Announcements seen",
+		description = "ISO time of the newest announcement shown before the panel was last closed",
+		hidden = true
+	)
+	default String announcementsSeen()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+		keyName = ANNOUNCEMENTS_SEEN,
+		name = "",
+		description = ""
+	)
+	void announcementsSeen(String postedAt);
+
+	@ConfigItem(
+		keyName = ANNOUNCEMENTS_NOTICED,
+		name = "Announcements noticed",
+		description = "ISO time of the newest announcement the chat has been told about",
+		hidden = true
+	)
+	default String announcementsNoticed()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+		keyName = ANNOUNCEMENTS_NOTICED,
+		name = "",
+		description = ""
+	)
+	void announcementsNoticed(String postedAt);
 
 	@ConfigItem(
 		keyName = COLLAPSED_SECTIONS,

@@ -26,15 +26,17 @@ you're on the mod team.
 - **Slayer buttons:** get a task, get a new one or skip, same as `/slayer` in Discord. It
   asks before replacing a task, and the new one still gets posted in the slayer channel.
   Buy skips with clan points, same as `/slayer buy-skip`.
-- **Bounties:** every open bounty with the boss, reward, winners left, when it ends and
-  what counts.
+- **Bounties:** every open bounty with the boss, reward, winners left, when it ends, who
+  has claimed it and with what, and what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
   votes that pick them, learner raids, a slayer competition, a tile race or bingo) and when
-  each ends, with the icon of the week's boss, skill or raid. Click one to open its page,
+  each ends, with the icon of the week's boss, skill or raid. A weekly event shows its top 3
+  and your place, from Wise Old Man. Click one to open its page,
   or a vote to open its poll in Discord.
-- **Announcements:** the start of the last few things staff posted in the Discord's
-  announcements and events channels, and of the bot's posts about votes and events. Click
-  one to open it in Discord.
+- **Announcements:** the last few things staff posted in the Discord's announcements and
+  events channels, and the bot's results posts, each as its headline and key lines. Ones
+  posted since you last closed the panel are marked New.
+  Click one to open it in Discord.
 - **History tab:** your last five point changes (how many points or clan points, when, and
   what each was for), the top ten on this month's points board with your own place on it,
   and who you've raided with (from `/submitraid` in #team-raid-submissions, a click away):
@@ -44,11 +46,12 @@ you're on the mod team.
   points, slayer tasks, alts and raids with you.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
-  (also one from the last day that you weren't logged in for), when a new task is free.
-  Only you see them.
+  (also one from the last day that you weren't logged in for), when a new task is free, and
+  when there are new announcements, including ones posted while you were logged out. Only
+  you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
-section (Slayer task, Bounties, Recent points and so on) to hide it; click again to bring it
+section (Slayer task, Bounties, the staff roster lists and so on) to hide it; click again to bring it
 back. The plugin remembers which ones you've hidden.
 
 ## Staff tools
@@ -153,6 +156,7 @@ uses it for its nightly roster report.
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
 | Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
+| Chat notice for announcements | on | New announcements, including ones posted while you were logged out |
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |

@@ -3,6 +3,7 @@ package com.sanguine;
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
 import static com.sanguine.Fixtures.NOW;
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiSlayer;
@@ -23,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -304,6 +306,13 @@ public class PluginBehaviourTest
 	}
 
 	@Test
+	public void theUpdatedTimeSaysAmOrPmAndTheTimezone()
+	{
+		assertEquals("9:05 AM EST", SanguineClanPlugin.updatedTime(Instant.parse("2026-12-07T14:05:00Z"), ZoneId.of("America/New_York")));
+		assertEquals("10:30 PM GMT", SanguineClanPlugin.updatedTime(Instant.parse("2026-12-07T22:30:00Z"), ZoneId.of("Europe/London")));
+	}
+
+	@Test
 	public void loggingInDownloadsOnceWithTheConfiguredAddressAndToken()
 	{
 		logInWithData();
@@ -314,7 +323,7 @@ public class PluginBehaviourTest
 		assertEquals(1, downloads);
 		verify(apiClient).fetch(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")), any(), any());
 		var model = plugin.buildModel();
-		assertTrue(model.getDataLine(), model.getDataLine().startsWith("1 members, updated "));
+		assertTrue(model.getDataLine(), model.getDataLine().startsWith("Updated "));
 		assertEquals(RECORDS.getApprovals(), model.getApprovals());
 		assertNull(model.getNotice());
 	}
@@ -545,8 +554,8 @@ public class PluginBehaviourTest
 		var model = plugin.buildModel();
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
 		assertEquals("December Bingo", model.getOverview().getEvents().get(0).getTitle());
-		assertEquals(Collections.singletonList("Drop: Onyx"), model.getOverview().getRecentPoints().get(0).getDetails());
-		assertEquals(Collections.singletonList("Raid night"), model.getOverview().getAnnouncements().get(0).getDetails());
+		assertEquals(Collections.singletonList("Drop: Onyx"), model.getOverview().getRecentPoints().get(0).texts());
+		assertEquals("Raid night", model.getOverview().getAnnouncements().get(0).getTitle());
 		assertEquals(RECORDS.getApprovals(), model.getApprovals());
 		// what did arrive is the new download's: the member the earlier roster check is about
 		assertEquals(Collections.singletonList("Gone Away"), model.getRoster().getLeftClan());
@@ -1077,14 +1086,13 @@ public class PluginBehaviourTest
 		// an exception while drawing fails the test here; on the real event thread it would only be logged
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager);
 			panel.setModel(model);
 			// the member view comes first; the staff tabs are not in the panel until their view is chosen
-			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6"), titles(tabsOf(panel)));
+			assertEquals(Arrays.asList("Clan", "History", "Staff 6"), titles(tabsOf(panel)));
 			assertTrue(tabsOf(panel).get(0).isSelected());
 			// every count at its widest still fits on one row
 			var views = views(tabsOf(panel));
-			tabsOf(panel).get(0).setText("Clan 99+");
 			tabsOf(panel).get(2).setText("Staff 99+");
 			assertTrue(String.valueOf(views.getPreferredSize().width), views.getPreferredSize().width <= PluginPanel.PANEL_WIDTH - 20);
 			panel.setModel(model);
@@ -1092,13 +1100,33 @@ public class PluginBehaviourTest
 			panel.showLookup();
 			var tabs = tabsOf(panel);
 			// one application; a rank change and a blacklisted member; a rename, a leaver and a stranger
-			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
+			assertEquals(Arrays.asList("Clan", "History", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
 			assertTrue(tabs.get(2).isSelected() && tabs.get(3).isSelected());
 
 			((MaterialTabGroup) tabs.get(4).getParent()).select(tabs.get(4));
 			panel.showLookup();
 			assertTrue(tabs.get(3).isSelected());
 		});
+
+		// the roster's sections hide under their headers, the count still showing
+		when(config.collapsedSections()).thenReturn("Left the clan");
+		var collapsed = plugin.buildModel();
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
+			panel.setModel(model);
+			panel.showLookup();
+			var roster = tabsOf(panel).get(5);
+			((MaterialTabGroup) roster.getParent()).select(roster);
+			assertNotNull(labelWith(panel, "Gone Away"));
+			panel.setModel(collapsed);
+			assertNull(labelWith(panel, "Gone Away"));
+			assertNotNull(labelWith(panel, "Left the clan, still verified (1)"));
+
+			var header = labelWith(panel, "Quiet for 1+ days (1)").getParent();
+			header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+		});
+		verify(config).collapsedSections("Left the clan\nQuiet");
 	}
 
 	private static MaterialTabGroup views(List<MaterialTab> tabs)
@@ -1135,10 +1163,10 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager);
 			panel.setModel(model);
 			var tabs = tabsOf(panel);
-			assertEquals(Arrays.asList("Clan 1", "History"), titles(tabs));
+			assertEquals(Arrays.asList("Clan", "History"), titles(tabs));
 
 			// the history has a tab of its own, which a redraw leaves chosen
 			views(tabs).select(tabs.get(1));
@@ -1187,7 +1215,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(open);
 			assertNotNull(labelWith(panel, "Zulrah"));
 			panel.setModel(collapsed);
@@ -1217,7 +1245,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(open);
 			var tabs = tabsOf(panel);
 			views(tabs).select(tabs.get(1));
@@ -1249,7 +1277,7 @@ public class PluginBehaviourTest
 		onDownloaded.accept(withEvents(events));
 
 		var message = onlyChatMessage();
-		assertTrue(message, message.contains("Raid of the Week vote") && message.contains(", ends 8 Dec 09:00."));
+		assertTrue(message, message.contains("Raid of the Week vote") && message.contains(", ends 8 Dec 9:00 AM."));
 
 		after(Duration.ofMinutes(30));
 		onDownloaded.accept(withEvents(events));
@@ -1266,6 +1294,84 @@ public class PluginBehaviourTest
 		when(config.eventNotice()).thenReturn(true);
 		after(Duration.ofMinutes(30));
 		onDownloaded.accept(withEvents(event));
+
+		verify(chatMessageManager, never()).queue(any());
+	}
+
+	private static MemberData withNews(ApiAnnouncement... announcements)
+	{
+		var data = Fixtures.memberDownload(null);
+		return new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, Arrays.asList(announcements), null, null, null);
+	}
+
+	private static ApiAnnouncement news(String postedAt, String headline)
+	{
+		return Fixtures.with(Fixtures.announcement("A Mod", postedAt, headline + " and more"), "headline", headline);
+	}
+
+	/** Keeps the newest announcement told in chat, as the config would. */
+	private void keepAnnouncementMarks()
+	{
+		var mark = new String[]{""};
+		when(config.announcementsNoticed()).thenAnswer(call -> mark[0]);
+		doAnswer(call -> mark[0] = call.getArgument(0)).when(config).announcementsNoticed(any());
+	}
+
+	private List<String> chatMessages()
+	{
+		var messages = ArgumentCaptor.forClass(QueuedMessage.class);
+		verify(chatMessageManager, org.mockito.Mockito.atLeast(0)).queue(messages.capture());
+		return messages.getAllValues().stream().map(QueuedMessage::getRuneLiteFormattedMessage).collect(Collectors.toList());
+	}
+
+	@Test
+	public void anAnnouncementIsToldInChatOnceAndTheFirstDownloadOnlyTakesNote()
+	{
+		when(config.announcementNotice()).thenReturn(true);
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-06T09:00:00.000Z", "Old news")));
+		assertEquals(List.of(), chatMessages());
+
+		after(Duration.ofMinutes(30));
+		var raidNight = news("2026-12-07T10:00:00.000Z", "Raid night on Friday");
+		onDownloaded.accept(withNews(raidNight, news("2026-12-06T09:00:00.000Z", "Old news")));
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Sanguine announcement: ") && message.contains("Raid night on Friday"));
+
+		// told once, whether or not the panel was opened
+		after(Duration.ofMinutes(30));
+		onDownloaded.accept(withNews(raidNight));
+		verify(chatMessageManager, times(1)).queue(any());
+	}
+
+	@Test
+	public void manyNewAnnouncementsTakeTwoChatLines()
+	{
+		when(config.announcementNotice()).thenReturn(true);
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-01T12:00:00.000Z", "Told before")));
+
+		onDownloaded.accept(withNews(news("2026-12-07T11:00:00.000Z", "Newest"), news("2026-12-07T10:00:00.000Z", "Second"),
+			news("2026-12-07T09:00:00.000Z", "Third"), news("2026-12-01T12:00:00.000Z", "Told before")));
+
+		var messages = chatMessages();
+		assertEquals(2, messages.size());
+		assertTrue(messages.get(0), messages.get(0).contains("Newest"));
+		assertTrue(messages.get(1), messages.get(1).contains("2 more") && messages.get(1).contains("in the side panel"));
+	}
+
+	@Test
+	public void announcementsAreNotToldWhenTurnedOffNorAgainOnceTurnedOn()
+	{
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-06T09:00:00.000Z", "Old news")));
+		var raidNight = withNews(news("2026-12-07T10:00:00.000Z", "Raid night on Friday"));
+		onDownloaded.accept(raidNight);
+		when(config.announcementNotice()).thenReturn(true);
+		onDownloaded.accept(raidNight);
 
 		verify(chatMessageManager, never()).queue(any());
 	}
@@ -1384,7 +1490,7 @@ public class PluginBehaviourTest
 		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z"));
 
 		var refused = plugin.buildModel();
-		assertEquals("You still have a task. Free new task from 16:00.", refused.getTaskNotice());
+		assertEquals("You still have a task. Free new task in 4h.", refused.getTaskNotice());
 		// what was downloaded said there was no task, and it was wrong
 		assertFalse(refused.getOverview().getTaskAction().isAvailable());
 		press(false);
@@ -1700,7 +1806,7 @@ public class PluginBehaviourTest
 		// a lookup shows the rank of the account looked up, here the alt
 		assertEquals(altIcon, model.getLookupRankIcon());
 		assertEquals("Rank: Sage", model.getLookup().getDetails().get(0));
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager).setModel(model));
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertEquals("Main One", plugin.buildModel().getAccountName());
@@ -1760,7 +1866,7 @@ public class PluginBehaviourTest
 
 		var shown = ArgumentCaptor.forClass(InfoBox.class);
 		verify(infoBoxManager).addInfoBox(shown.capture());
-		assertEquals("Sanguine slayer task: Vorkath</br>Free new task from 16:00", shown.getValue().getTooltip());
+		assertEquals("Sanguine slayer task: Vorkath</br>Free new task in 4h", shown.getValue().getTooltip());
 		verify(spriteManager).getSpriteAsync(anyInt(), eq(0), eq(shown.getValue()));
 
 		when(config.taskInfoBox()).thenReturn(false);
@@ -1785,7 +1891,7 @@ public class PluginBehaviourTest
 		var shown = ArgumentCaptor.forClass(InfoBox.class);
 		verify(infoBoxManager).addInfoBox(shown.capture());
 		assertEquals("2", shown.getValue().getText());
-		assertEquals("Sanguine bounties</br>Zulrah. 10 clan points. Open until claimed.</br>Vorkath. 10 clan points. Ends 18:30.",
+		assertEquals("Sanguine bounties</br>Zulrah. 10 clan points. Open until claimed.</br>Vorkath. 10 clan points. Ends in 7h.",
 			shown.getValue().getTooltip());
 
 		// the same two a download later: the box stays as it is

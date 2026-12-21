@@ -1,6 +1,8 @@
 package com.sanguine;
 
+import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiBounty;
+import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiMonthlyLeaderboard;
 import com.sanguine.api.ApiPointChange;
@@ -10,6 +12,7 @@ import com.sanguine.api.ApiTask;
 import com.sanguine.api.MemberData;
 import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -18,7 +21,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Value;
 import lombok.With;
@@ -28,16 +33,56 @@ import net.runelite.client.util.QuantityFormatter;
 @Value
 class MemberOverview
 {
-	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-	private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+	private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("d MMM h:mm a", Locale.ENGLISH);
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
 	private static final DateTimeFormatter DAY_AND_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
-	/** How much of an announcement the panel shows; the rest is a click away in Discord. */
-	private static final int ANNOUNCEMENT_LENGTH = 120;
+	/** How much of an announcement line the panel shows; the rest is a click away in Discord. */
+	private static final int ANNOUNCEMENT_LENGTH = 60;
 	private static final int LEADERS = 10;
 	private static final int RECENT_POINTS = 5;
 	/** Where /submitraid is run. */
 	static final String RAID_CHANNEL = "#team-raid-submissions";
+
+	/** How the panel colours a line. */
+	enum Tone
+	{
+		PLAIN,
+		/** 1st, 2nd and 3rd place. */
+		FIRST,
+		SECOND,
+		THIRD,
+		/** The member's own place. */
+		YOU,
+		/** Points gained, or something the member can do now. */
+		GOOD,
+		/** Points lost. */
+		BAD,
+		/** Ends within a day. */
+		SOON,
+		/** Who posted and when. */
+		QUIET,
+		/** Posted since the member last looked. */
+		NEW,
+	}
+
+	@Value
+	static class Line
+	{
+		String text;
+		Tone tone;
+
+		static Line plain(String text)
+		{
+			return new Line(text, Tone.PLAIN);
+		}
+
+		/** 1st, 2nd and 3rd each have their own tone; any other place is plain. */
+		static Tone place(long rank)
+		{
+			return rank == 1 ? Tone.FIRST : rank == 2 ? Tone.SECOND : rank == 3 ? Tone.THIRD : Tone.PLAIN;
+		}
+	}
 
 	@Value
 	static class Card
@@ -47,12 +92,17 @@ class MemberOverview
 		String title;
 		/** Boss sprite id; null when RuneLite has none. */
 		Integer sprite;
-		List<String> details;
+		List<Line> details;
+
+		List<String> texts()
+		{
+			return MemberOverview.texts(details);
+		}
 
 		/** A bounty's reward and deadline, to follow its title. */
 		String terms()
 		{
-			return ". " + String.join(". ", details.subList(0, Math.min(2, details.size()))) + ".";
+			return ". " + String.join(". ", texts().subList(0, Math.min(2, details.size()))) + ".";
 		}
 	}
 
@@ -61,11 +111,28 @@ class MemberOverview
 	static class Post
 	{
 		String title;
+		Tone titleTone;
 		/** Sprite id of the boss, skill or raid it is about; null for anything else. */
 		Integer sprite;
-		List<String> details;
+		List<Line> details;
 		/** A web page with the rest of it; null when there is none. */
 		String url;
+
+		/** A post with nothing but plain text. */
+		static Post plain(String title, Integer sprite, List<String> details, String url)
+		{
+			return new Post(title, Tone.PLAIN, sprite, details.stream().map(Line::plain).collect(Collectors.toUnmodifiableList()), url);
+		}
+
+		List<String> texts()
+		{
+			return MemberOverview.texts(details);
+		}
+	}
+
+	private static List<String> texts(List<Line> lines)
+	{
+		return lines.stream().map(Line::getText).collect(Collectors.toUnmodifiableList());
 	}
 
 	/** A slayer button, kept on the panel and disabled with the reason while it cannot be pressed. */
@@ -212,6 +279,12 @@ class MemberOverview
 
 	static MemberOverview of(MemberData data, Instant now, ZoneId zone)
 	{
+		return of(data, now, zone, null);
+	}
+
+	/** @param seenUpTo the newest announcement the member has seen; null marks none as new */
+	static MemberOverview of(MemberData data, Instant now, ZoneId zone, Instant seenUpTo)
+	{
 		var earned = data.getRank();
 		var above = earned == null ? null : earned.getRankAbove();
 		var shown = earned == null ? null : earned.getShownRank();
@@ -231,7 +304,7 @@ class MemberOverview
 			data.getBounties().stream().map(bounty -> card(bounty, now, zone)).collect(Collectors.toUnmodifiableList()),
 			raids(data.getRaids(), now, zone),
 			events(data, now, zone),
-			announcements(data, now, zone),
+			announcements(data, now, zone, seenUpTo),
 			recentPoints(data, now, zone),
 			leaderboard(data),
 			slayer == null ? null : taskAction(slayer, now),
@@ -255,8 +328,8 @@ class MemberOverview
 	{
 		var free = instant(task.getFreeNewTaskAt());
 		var freeFrom = Stream.ofNullable(free)
-			.map(from -> from.isAfter(now) ? "Free new task from " + format(from, now, zone) : "A free new task is available");
-		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()), Stream.concat(rules(task), freeFrom).collect(Collectors.toUnmodifiableList()));
+			.map(from -> from.isAfter(now) ? Line.plain(freeTaskFrom(from, now, zone)) : new Line("A free new task is available", Tone.GOOD));
+		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()), Stream.concat(rules(task).map(Line::plain), freeFrom).collect(Collectors.toUnmodifiableList()));
 	}
 
 	private static List<String> slayerNotes(ApiSlayer slayer, Instant now, ZoneId zone)
@@ -267,7 +340,7 @@ class MemberOverview
 				slayer.getTask() == null ? "No task in hand." : null,
 				count(slayer.getTasksCompleted(), "task") + " completed, " + count(slayer.getSkips(), "skip"),
 				shopNote(slayer.getSkipShop()),
-				ends != null && event.isCompetition() ? event.getName() + " ends " + format(ends, now, zone) : null)
+				ends != null && event.isCompetition() ? event.getName() + " ends " + until(ends, now, zone) : null)
 			.filter(Objects::nonNull)
 			.collect(Collectors.toUnmodifiableList());
 	}
@@ -284,14 +357,14 @@ class MemberOverview
 			.map(partner ->
 			{
 				var last = instant(partner.getLastRaidAt());
-				return new Post(partner.getRsn(), Metrics.sprite(partner.getLastRaidMetric()), List.of(
+				return Post.plain(partner.getRsn(), Metrics.sprite(partner.getLastRaidMetric()), List.of(
 					count(partner.getRaids(), "raid"),
 					"Last: " + partner.getLastRaid() + (last == null ? "" : ", " + day(last, now, zone))), null);
 			})
 			.collect(Collectors.toUnmodifiableList());
 		var submitted = raids.getRaids() == 0 ? "No raids yet."
 			: count(raids.getRaids(), "raid") + (partners.isEmpty() ? "" : " with " + count(partners.size(), "clanmate")) + ".";
-		var submit = new Post("/submitraid in " + RAID_CHANNEL, null, List.of("Clan points for raids with clanmates."), raids.getSubmitUrl());
+		var submit = Post.plain("/submitraid in " + RAID_CHANNEL, null, List.of("Clan points for raids with clanmates."), raids.getSubmitUrl());
 		return new RaidHistory(submitted, submit, partners);
 	}
 
@@ -303,9 +376,54 @@ class MemberOverview
 		}
 		return data.getEvents().stream().map(event ->
 		{
-			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> "Ends " + format(end, now, zone));
-			return new Post(event.getTitle(), Metrics.sprite(event.getMetric()), ends.collect(Collectors.toUnmodifiableList()), event.getUrl());
+			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> ends(end, now, zone));
+			return new Post(event.getTitle(), Tone.PLAIN, Metrics.sprite(event.getMetric()),
+				Stream.concat(ends, standings(event.getStandings())).collect(Collectors.toUnmodifiableList()), event.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
+	}
+
+	/** When something ends, marked when that is within a day. */
+	private static Line ends(Instant end, Instant now, ZoneId zone)
+	{
+		return new Line("Ends " + until(end, now, zone), end.isAfter(now) && end.isBefore(now.plus(Duration.ofDays(1))) ? Tone.SOON : Tone.PLAIN);
+	}
+
+	/** A competition gain with its unit; a score, or a unit the plugin does not know, has none. */
+	private static String gain(double gained, String unit)
+	{
+		var whole = QuantityFormatter.quantityToStackSize((long) gained);
+		switch (unit == null ? "" : unit)
+		{
+			case "xp":
+				return whole + " XP";
+			case "kc":
+				return whole + " kc";
+			case "ehb":
+			case "ehp":
+				return String.format(Locale.ENGLISH, "%.1f %S", gained, unit);
+			default:
+				return whole;
+		}
+	}
+
+	/** The top of a competition and the member's place in it, one line each. */
+	private static Stream<Line> standings(ApiEvent.Standings standings)
+	{
+		if (standings == null || standings.getTop() == null)
+		{
+			return Stream.empty();
+		}
+		if (standings.getCompetitors() == 0)
+		{
+			return Stream.of(Line.plain("No gains yet"));
+		}
+		Function<ApiEvent.Competitor, String> gained = competitor -> gain(competitor.getGained(), standings.getUnit());
+		var you = standings.getYou();
+		return Stream.concat(
+			standings.getTop().stream().map(competitor ->
+				new Line(ordinal(competitor.getRank()) + " " + competitor.getRsn() + ": " + gained.apply(competitor), Line.place(competitor.getRank()))),
+			Stream.of(you == null ? Line.plain("You: no gain yet")
+				: new Line("You: " + ordinal(you.getRank()) + " of " + standings.getCompetitors() + ", " + gained.apply(you), Tone.YOU)));
 	}
 
 	private static List<Post> recentPoints(MemberData data, Instant now, ZoneId zone)
@@ -319,8 +437,8 @@ class MemberOverview
 			var at = instant(change.getAt());
 			var amount = (change.getPoints() > 0 ? "+" : "")
 				+ count(change.getPoints(), ApiPointChange.CLAN_POINTS.equals(change.getBucket()) ? "clan point" : "point");
-			return new Post(at == null ? amount : amount + ", " + format(at, now, zone), Metrics.sprite(change.getMetric()),
-				List.of(change.getDescription()), null);
+			return new Post(at == null ? amount : amount + ", " + ago(at, now, zone), change.getPoints() < 0 ? Tone.BAD : Tone.GOOD,
+				Metrics.sprite(change.getMetric()), List.of(Line.plain(change.getDescription())), null);
 		}).collect(Collectors.toUnmodifiableList());
 	}
 
@@ -334,12 +452,17 @@ class MemberOverview
 		}
 		var ranked = monthly.getStandings();
 		var leaders = ranked.stream().limit(LEADERS)
-			.map(standing -> place(standing.getPoints(), ranked) + ". " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()))
+			.map(standing ->
+			{
+				var place = place(standing.getPoints(), ranked);
+				var tone = place > 3 && id.equals(standing.getDiscordId()) ? Tone.YOU : Line.place(place);
+				return new Line(ordinal(place) + " " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()), tone);
+			})
 			.collect(Collectors.toUnmodifiableList());
 		var title = ranked.stream().filter(standing -> id.equals(standing.getDiscordId())).findFirst()
-			.map(own -> "You are #" + place(own.getPoints(), ranked) + " of " + ranked.size() + " in " + monthly.getMonth())
+			.map(own -> "You are " + ordinal(place(own.getPoints(), ranked)) + " of " + ranked.size() + " in " + monthly.getMonth())
 			.orElse("No points yet in " + monthly.getMonth());
-		return new Post(title, null, leaders, null);
+		return new Post(title, Tone.PLAIN, null, leaders, null);
 	}
 
 	/** The token owner's record, when it has points. */
@@ -357,7 +480,8 @@ class MemberOverview
 		return 1 + ranked.stream().filter(other -> other.getPoints() > points).count();
 	}
 
-	private static List<Post> announcements(MemberData data, Instant now, ZoneId zone)
+	/** Each announcement as its headline and key lines, with who posted it and when. Without a headline, the start of its text. */
+	private static List<Post> announcements(MemberData data, Instant now, ZoneId zone, Instant seenUpTo)
 	{
 		if (data.getAnnouncements() == null)
 		{
@@ -366,13 +490,33 @@ class MemberOverview
 		return data.getAnnouncements().stream().map(announcement ->
 		{
 			var posted = instant(announcement.getPostedAt());
-			var text = announcement.getText();
-			return new Post(
-				posted == null ? announcement.getAuthor() : announcement.getAuthor() + ", " + format(posted, now, zone),
-				null,
-				List.of(text.length() > ANNOUNCEMENT_LENGTH ? text.substring(0, ANNOUNCEMENT_LENGTH).trim() + "..." : text),
-				announcement.getUrl());
+			var fresh = seenUpTo != null && posted != null && posted.isAfter(seenUpTo);
+			var footer = new Line((fresh ? "New - " : "") + announcement.getAuthor() + (posted == null ? "" : ", " + ago(posted, now, zone)),
+				fresh ? Tone.NEW : Tone.QUIET);
+			if (announcement.getHeadline() == null || announcement.getHeadline().isBlank())
+			{
+				return new Post(headline(announcement), Tone.PLAIN, null, List.of(footer), announcement.getUrl());
+			}
+			var facts = announcement.getFacts() == null ? Stream.<Line>empty() : announcement.getFacts().stream()
+				.filter(fact -> fact.getText() != null)
+				.map(fact -> Line.plain(fact.getPlace() == null ? cut(fact.getText()) : ordinal(fact.getPlace()) + " " + cut(fact.getText())));
+			var more = Stream.of(announcement.getMoreFacts()).filter(count -> count > 0).map(count -> new Line("+" + count + " more", Tone.QUIET));
+			return new Post(headline(announcement), Tone.PLAIN, null,
+				Stream.of(facts, more, Stream.of(footer)).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()), announcement.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
+	}
+
+	/** Its headline on one line, or the start of its text when it has none. */
+	static String headline(ApiAnnouncement announcement)
+	{
+		var headline = announcement.getHeadline();
+		return cut((headline == null || headline.isBlank() ? announcement.getText() : headline).replaceAll("\\s+", " "));
+	}
+
+	private static String cut(String text)
+	{
+		var line = text.strip();
+		return line.length() > ANNOUNCEMENT_LENGTH ? line.substring(0, ANNOUNCEMENT_LENGTH).strip() + "..." : line;
 	}
 
 	private static Card card(ApiBounty bounty, Instant now, ZoneId zone)
@@ -380,11 +524,20 @@ class MemberOverview
 		var reward = count(bounty.getRewardClanPoints(), "clan point");
 		var ends = instant(bounty.getExpiresAt());
 		var terms = Stream.of(
-				bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward,
-				bounty.getExpiresAt() == null ? "Open until claimed" : ends == null ? null : "Ends " + format(ends, now, zone))
+				Line.plain(bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward),
+				bounty.getExpiresAt() == null ? Line.plain("Open until claimed") : ends == null ? null : ends(ends, now, zone))
 			.filter(Objects::nonNull);
+		var claims = bounty.getClaims() == null ? List.<ApiBounty.Claim>of() : bounty.getClaims();
+		var claimed = IntStream.range(0, claims.size()).mapToObj(i -> claimLine(i + 1, claims.get(i)));
 		return new Card(bounty.getId(), bounty.getTask().getBoss(), Metrics.bossSprite(bounty.getTask().getMetric()),
-			Stream.concat(terms, rules(bounty.getTask())).collect(Collectors.toUnmodifiableList()));
+			Stream.of(terms, claimed, rules(bounty.getTask()).map(Line::plain)).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()));
+	}
+
+	/** "1st Zezima: Tanzanite fang", or "2nd You: ..." for the member's own claim. */
+	private static Line claimLine(int place, ApiBounty.Claim claim)
+	{
+		var who = claim.isYou() ? "You: " : claim.getRsn() == null ? "" : claim.getRsn() + ": ";
+		return new Line(ordinal(place) + " " + who + claim.getItem(), claim.isYou() ? Tone.YOU : Tone.PLAIN);
 	}
 
 	private static List<Stat> stats(MemberData data)
@@ -484,7 +637,7 @@ class MemberOverview
 	static String taskNotice(TaskRoll roll, Instant now, ZoneId zone)
 	{
 		var free = instant(roll.getFreeNewTaskAt());
-		var freeFrom = free == null ? "" : " Free new task from " + format(free, now, zone) + ".";
+		var freeFrom = free == null ? "" : " " + freeTaskFrom(free, now, zone) + ".";
 		switch (roll.getOutcome())
 		{
 			case TASK_IN_HAND:
@@ -532,6 +685,62 @@ class MemberOverview
 		{
 			return null;
 		}
+	}
+
+	/** 1st, 2nd, 3rd, 4th, ... 11th, 12th, 13th, ... 21st. */
+	static String ordinal(long place)
+	{
+		var teen = place % 100 >= 11 && place % 100 <= 13;
+		var last = place % 10;
+		return place + (teen ? "th" : last == 1 ? "st" : last == 2 ? "nd" : last == 3 ? "rd" : "th");
+	}
+
+	private static final Duration WEEK = Duration.ofDays(7);
+
+	private static boolean withinAWeek(Duration away)
+	{
+		return !away.isNegative() && away.compareTo(WEEK) < 0;
+	}
+
+	/**
+	 * How long until a time within the coming week, rounded up so it never reads as sooner than it
+	 * is: "45m", "4h", "1d 20h". Empty for a time further off, or past.
+	 */
+	private static Optional<String> left(Instant time, Instant now)
+	{
+		var away = Duration.between(now, time);
+		if (!withinAWeek(away))
+		{
+			return Optional.empty();
+		}
+		var minutes = (away.getSeconds() + 59) / 60;
+		var hours = (minutes + 59) / 60;
+		return Optional.of(minutes < 60 ? Math.max(1, minutes) + "m"
+			: hours < 24 ? hours + "h"
+			: hours / 24 + "d" + (hours % 24 == 0 ? "" : " " + hours % 24 + "h"));
+	}
+
+	/** "in 9h" for a time within the coming week; otherwise the time itself. */
+	static String until(Instant time, Instant now, ZoneId zone)
+	{
+		return left(time, now).map(away -> "in " + away).orElseGet(() -> format(time, now, zone));
+	}
+
+	/** "3h ago" or "2d ago" for a time within the past week, rounded down; otherwise its day. */
+	static String ago(Instant time, Instant now, ZoneId zone)
+	{
+		// a clock a little behind the server's would put a post just made in the future
+		var since = Duration.between(time, now).isNegative() ? Duration.ZERO : Duration.between(time, now);
+		if (!withinAWeek(since))
+		{
+			return day(time, now, zone);
+		}
+		return (since.toMinutes() < 60 ? Math.max(1, since.toMinutes()) + "m" : since.toHours() < 24 ? since.toHours() + "h" : since.toDays() + "d") + " ago";
+	}
+
+	private static String freeTaskFrom(Instant free, Instant now, ZoneId zone)
+	{
+		return left(free, now).map(away -> "Free new task in " + away).orElseGet(() -> "Free new task from " + format(free, now, zone));
 	}
 
 	/** Time of day, with the date when it is not today. */

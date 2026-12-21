@@ -7,6 +7,8 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.Polygon;
+import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
@@ -44,7 +46,16 @@ class SanguineClanPanel extends PluginPanel
 {
 	/** The clan's red (#BB2C23), dimmed towards the panel's dark grey. */
 	private static final Color DIM_SANGUINE_RED = new Color(0x5D2420);
+	private static final Color FIRST = new Color(0xF2C94C);
+	private static final Color SECOND = new Color(0x9CC3EB);
+	private static final Color THIRD = new Color(0xB08D6E);
+	private static final Color QUIET = new Color(0x8A8A8A);
 	private static final int BORDER = 8;
+	private static final int ARROW = 12;
+	private static final ImageIcon OPEN = arrow(true, ColorScheme.LIGHT_GRAY_COLOR);
+	private static final ImageIcon OPEN_HOVER = arrow(true, Color.WHITE);
+	private static final ImageIcon SHUT = arrow(false, ColorScheme.LIGHT_GRAY_COLOR);
+	private static final ImageIcon SHUT_HOVER = arrow(false, Color.WHITE);
 	private static final int BLOCK_PADDING = 8;
 	private static final int ICON_GAP = 8;
 	/** No boss, raid or skill sprite is wider. */
@@ -75,6 +86,7 @@ class SanguineClanPanel extends PluginPanel
 	private final Consumer<MemberOverview.TaskAction> onTask;
 	private final Consumer<MemberOverview.SkipOrder> onBuySkips;
 	private final Consumer<String> onCollapse;
+	private final Runnable onClosed;
 	private final SpriteManager spriteManager;
 
 	// the query the field was last set to, so a redraw does not overwrite typing
@@ -87,8 +99,9 @@ class SanguineClanPanel extends PluginPanel
 	 * @param onCollapse receives the title of a section of the member view whose header was clicked
 	 */
 	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask,
-		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, SpriteManager spriteManager)
+		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, Runnable onClosed, SpriteManager spriteManager)
 	{
+		this.onClosed = onClosed;
 		this.onTask = onTask;
 		this.onBuySkips = onBuySkips;
 		this.onCollapse = onCollapse;
@@ -193,6 +206,12 @@ class SanguineClanPanel extends PluginPanel
 		staffTabs.select(nowTab);
 	}
 
+	@Override
+	public void onDeactivate()
+	{
+		onClosed.run();
+	}
+
 	void setModel(PanelModel model)
 	{
 		dataLabel.setText(model.getDataLine() == null ? "Nothing downloaded yet" : model.getDataLine());
@@ -221,7 +240,6 @@ class SanguineClanPanel extends PluginPanel
 		{
 			addOverview(overview, model);
 		}
-		clanTab.setText(tabTitle("Clan", overview == null ? 0 : overview.getBounties().size()));
 		setHistory(overview, model.getCollapsed());
 
 		if (model.isStaff())
@@ -347,7 +365,8 @@ class SanguineClanPanel extends PluginPanel
 	{
 		var shown = !collapsed.contains(title);
 		var row = headerRow(header);
-		row.add(line(shown ? "-" : "+", ColorScheme.LIGHT_GRAY_COLOR), BorderLayout.EAST);
+		var arrow = new JLabel(shown ? OPEN : SHUT);
+		row.add(arrow, BorderLayout.EAST);
 		row.setToolTipText(shown ? "Click to hide" : "Click to show");
 		row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		row.addMouseListener(new MouseAdapter()
@@ -356,6 +375,18 @@ class SanguineClanPanel extends PluginPanel
 			public void mousePressed(MouseEvent e)
 			{
 				onCollapse.accept(title);
+			}
+
+			@Override
+			public void mouseEntered(MouseEvent e)
+			{
+				arrow.setIcon(shown ? OPEN_HOVER : SHUT_HOVER);
+			}
+
+			@Override
+			public void mouseExited(MouseEvent e)
+			{
+				arrow.setIcon(shown ? OPEN : SHUT);
 			}
 		});
 		tab.add(row);
@@ -401,11 +432,11 @@ class SanguineClanPanel extends PluginPanel
 			rankWork = report.getRankMismatches().size() + report.getBlacklistedInClan().size();
 			rosterWork = report.getNameChanges().size() + report.getLeftClan().size() + report.getUnknownInClan().size();
 			addRanks(report);
-			addRoster(report);
-			addRecentJoins(model.getRecentJoins());
+			addRoster(report, model.getCollapsed());
+			addRecentJoins(model.getRecentJoins(), model.getCollapsed());
 			if (model.getInactive() != null)
 			{
-				addInactive(model.getInactive(), model.getInactiveDays());
+				addInactive(model.getInactive(), model.getInactiveDays(), model.getCollapsed());
 			}
 		}
 
@@ -518,7 +549,7 @@ class SanguineClanPanel extends PluginPanel
 			stale ? ColorScheme.BRAND_ORANGE : ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 	}
 
-	private void addRoster(RosterReport report)
+	private void addRoster(RosterReport report, Set<String> collapsed)
 	{
 		if (report.isUnchecked())
 		{
@@ -527,9 +558,8 @@ class SanguineClanPanel extends PluginPanel
 				ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
 		}
 
-		if (!report.getNameChanges().isEmpty())
+		if (!report.getNameChanges().isEmpty() && open(roster, "Name changes", header("Probable name changes", report.getNameChanges().size()), collapsed))
 		{
-			roster.add(header("Probable name changes", report.getNameChanges().size()));
 			for (var change : report.getNameChanges())
 			{
 				var recordedAs = "Recorded as " + change.getOldName() + (change.isAlt() ? " (alt)" : "");
@@ -540,33 +570,38 @@ class SanguineClanPanel extends PluginPanel
 			}
 		}
 
-		if (!report.getLeftClan().isEmpty())
+		if (!report.getLeftClan().isEmpty() && open(roster, "Left the clan", header("Left the clan, still verified", report.getLeftClan().size()), collapsed))
 		{
-			roster.add(header("Left the clan, still verified", report.getLeftClan().size()));
 			report.getLeftClan().forEach(name -> roster.add(row(name, null, "Was in the in-game clan before", ColorScheme.BRAND_ORANGE)));
 		}
 
-		roster.add(header("In the clan, unrecorded", report.getUnknownInClan().size()));
-		report.getUnknownInClan().forEach(name -> roster.add(row(name, null, "No verified member has this name", ColorScheme.BRAND_ORANGE)));
+		if (open(roster, "Unrecorded", header("In the clan, unrecorded", report.getUnknownInClan().size()), collapsed))
+		{
+			report.getUnknownInClan().forEach(name -> roster.add(row(name, null, "No verified member has this name", ColorScheme.BRAND_ORANGE)));
+		}
 
-		roster.add(header("Verified, not in the clan", report.getMissingFromClan().size()));
-		report.getMissingFromClan().forEach(name -> roster.add(row(name, null, "Main account is not in the in-game clan", ColorScheme.LIGHT_GRAY_COLOR)));
+		if (open(roster, "Not in the clan", header("Verified, not in the clan", report.getMissingFromClan().size()), collapsed))
+		{
+			report.getMissingFromClan().forEach(name -> roster.add(row(name, null, "Main account is not in the in-game clan", ColorScheme.LIGHT_GRAY_COLOR)));
+		}
 	}
 
-	private void addRecentJoins(List<RecentJoin> joins)
+	private void addRecentJoins(List<RecentJoin> joins, Set<String> collapsed)
 	{
-		if (joins.isEmpty())
+		if (joins.isEmpty() || !open(roster, "Recent joins", header("Joined in the last " + RecentJoin.DAYS + " days", joins.size()), collapsed))
 		{
 			return;
 		}
-		roster.add(header("Joined in the last " + RecentJoin.DAYS + " days", joins.size()));
 		joins.forEach(join ->
 			roster.add(row(join.getName(), join.getStanding().getLabel(), join.describe(), standingColor(join.getStanding(), false))));
 	}
 
-	private void addInactive(List<Inactivity.Entry> inactive, int days)
+	private void addInactive(List<Inactivity.Entry> inactive, int days, Set<String> collapsed)
 	{
-		roster.add(header("Quiet for " + days + "+ days", inactive.size()));
+		if (!open(roster, "Quiet", header("Quiet for " + days + "+ days", inactive.size()), collapsed))
+		{
+			return;
+		}
 		inactive.forEach(entry -> roster.add(row(entry.getName(), null, entry.describe(), ColorScheme.LIGHT_GRAY_COLOR)));
 	}
 
@@ -769,27 +804,54 @@ class SanguineClanPanel extends PluginPanel
 
 	private JPanel card(MemberOverview.Card card)
 	{
-		return block(card.getTitle(), card.getSprite(), card.getDetails());
+		return block(card.getTitle(), MemberOverview.Tone.PLAIN, card.getSprite(), card.getDetails());
 	}
 
 	/** A title that wraps, beside its sprite when it has one, over its details. */
-	private JPanel block(String title, Integer sprite, List<String> details)
+	private JPanel block(String title, MemberOverview.Tone titleTone, Integer sprite, List<MemberOverview.Line> details)
 	{
 		var block = block();
-		var heading = wrapped(title, Color.WHITE, sprite == null ? BLOCK_WIDTH : BLOCK_WIDTH - SPRITE_WIDTH - ICON_GAP);
+		var heading = wrapped(title, titleTone == MemberOverview.Tone.PLAIN ? Color.WHITE : color(titleTone),
+			sprite == null ? BLOCK_WIDTH : BLOCK_WIDTH - SPRITE_WIDTH - ICON_GAP);
 		if (sprite != null)
 		{
 			heading.setIconTextGap(ICON_GAP);
 			spriteManager.addSpriteTo(heading, sprite, 0);
 		}
 		block.add(heading);
-		details.forEach(detail -> block.add(wrapped(detail, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH)));
+		details.forEach(detail -> block.add(wrapped(detail.getText(), color(detail.getTone()), BLOCK_WIDTH)));
 		return block;
+	}
+
+	private static Color color(MemberOverview.Tone tone)
+	{
+		switch (tone)
+		{
+			case FIRST:
+				return FIRST;
+			case SECOND:
+				return SECOND;
+			case THIRD:
+				return THIRD;
+			case QUIET:
+				return QUIET;
+			case YOU:
+				return Color.WHITE;
+			case GOOD:
+				return ColorScheme.PROGRESS_COMPLETE_COLOR;
+			case BAD:
+				return ColorScheme.PROGRESS_ERROR_COLOR;
+			case SOON:
+			case NEW:
+				return ColorScheme.BRAND_ORANGE;
+			default:
+				return ColorScheme.LIGHT_GRAY_COLOR;
+		}
 	}
 
 	private JPanel post(MemberOverview.Post post)
 	{
-		var block = block(post.getTitle(), post.getSprite(), post.getDetails());
+		var block = block(post.getTitle(), post.getTitleTone(), post.getSprite(), post.getDetails());
 		openOnClick(block, post.getUrl());
 		return block;
 	}
@@ -857,6 +919,19 @@ class SanguineClanPanel extends PluginPanel
 	private static String commandTip(String command)
 	{
 		return "Copy to paste in Discord: " + command;
+	}
+
+	/** A filled triangle: pointing down for an open section, right for a collapsed one. */
+	private static ImageIcon arrow(boolean down, Color color)
+	{
+		var image = new BufferedImage(ARROW, ARROW, BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		graphics.setColor(color);
+		graphics.fillPolygon(down ? new Polygon(new int[]{1, 11, 6}, new int[]{3, 3, 9}, 3)
+			: new Polygon(new int[]{3, 3, 9}, new int[]{1, 11, 6}, 3));
+		graphics.dispose();
+		return new ImageIcon(image);
 	}
 
 	/** A single-line label. The text comes from the API, so HTML rendering is disabled. */
