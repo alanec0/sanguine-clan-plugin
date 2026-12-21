@@ -26,8 +26,8 @@ you're on the mod team.
 - **Slayer buttons:** get a task, get a new one or skip, same as `/slayer` in Discord. It
   asks before replacing a task, and the new one still gets posted in the slayer channel.
   Buy skips with clan points, same as `/slayer buy-skip`.
-- **Bounties:** every open bounty with the boss, reward, winners left, when it ends and
-  what counts.
+- **Bounties:** every open bounty with the boss, reward, winners left, when it ends, who
+  has claimed it so far and with what (your own claim shows as You), and what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
   votes that pick them, learner raids, a slayer competition, a tile race or bingo) and when
   each ends, with the icon of the week's boss, skill or raid. A weekly event shows its top 3

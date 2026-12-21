@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Value;
 import lombok.With;
@@ -525,8 +526,17 @@ class MemberOverview
 				new Line(bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward, Tone.REWARD),
 				bounty.getExpiresAt() == null ? Line.plain("Open until claimed") : ends == null ? null : ends(ends, now, zone))
 			.filter(Objects::nonNull);
+		var claims = bounty.getClaims() == null ? List.<ApiBounty.Claim>of() : bounty.getClaims();
+		var claimed = IntStream.range(0, claims.size()).mapToObj(i -> claimLine(i + 1, claims.get(i)));
 		return new Card(bounty.getId(), bounty.getTask().getBoss(), Metrics.bossSprite(bounty.getTask().getMetric()),
-			Stream.concat(terms, rules(bounty.getTask()).map(Line::plain)).collect(Collectors.toUnmodifiableList()));
+			Stream.of(terms, claimed, rules(bounty.getTask()).map(Line::plain)).flatMap(lines -> lines).collect(Collectors.toUnmodifiableList()));
+	}
+
+	/** "1st Zezima: Tanzanite fang", or "2nd You: ..." for the member's own claim. */
+	private static Line claimLine(int place, ApiBounty.Claim claim)
+	{
+		var who = claim.isYou() ? "You: " : claim.getRsn() == null ? "" : claim.getRsn() + ": ";
+		return new Line(ordinal(place) + " " + who + claim.getItem(), claim.isYou() ? Tone.YOU : Line.place(place));
 	}
 
 	private static List<Stat> stats(MemberData data)

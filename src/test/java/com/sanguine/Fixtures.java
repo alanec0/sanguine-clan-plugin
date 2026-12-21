@@ -102,7 +102,7 @@ final class Fixtures
 	/** A bounty of 10 clan points for one winner. */
 	static ApiBounty bounty(String id, ApiTask task, String expiresAt)
 	{
-		return new ApiBounty(id, task, 10, 1, 1, expiresAt);
+		return new ApiBounty(id, task, 10, 1, 1, expiresAt, null);
 	}
 
 	/** @param metric null for an event that is about no one boss, skill or raid */

@@ -109,6 +109,24 @@ public class MemberOverviewTest
 	}
 
 	@Test
+	public void aBountyListsWhoHasClaimedItInPlaceOrderWithTheMembersOwnMarked()
+	{
+		var claimed = with(Fixtures.bounty("b1", Fixtures.task("Vardorvis"), null), "maxWinners", 3, "slotsRemaining", 0, "claims", Arrays.asList(
+			new ApiBounty.Claim("Zezima", "Ultor vestige", false),
+			new ApiBounty.Claim("My Alt", "Executioner's axe head", true),
+			new ApiBounty.Claim(null, "Virtus robe top", false)));
+
+		var card = overview(null, claimed).getBounties().get(0);
+
+		assertEquals(Arrays.asList("10 clan points each, 0 of 3 left", "Open until claimed", "1st Zezima: Ultor vestige",
+			"2nd You: Executioner's axe head", "3rd Virtus robe top"), card.texts());
+		assertEquals(Arrays.asList(Tone.REWARD, Tone.PLAIN, Tone.FIRST, Tone.YOU, Tone.THIRD),
+			card.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
+		// the infobox keeps to the reward and the deadline
+		assertEquals(". 10 clan points each, 0 of 3 left. Open until claimed.", card.terms());
+	}
+
+	@Test
 	public void aDeadlineOnAnotherDayCarriesTheDateAndNoDeadlineSaysSo()
 	{
 		var overview = overview(null,
