@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -301,6 +302,13 @@ public class PluginBehaviourTest
 		after(Duration.ofHours(1));
 
 		assertEquals(0, downloads);
+	}
+
+	@Test
+	public void theUpdatedTimeSaysAmOrPmAndTheTimezone()
+	{
+		assertEquals("9:05 AM EST", SanguineClanPlugin.updatedTime(Instant.parse("2026-12-07T14:05:00Z"), ZoneId.of("America/New_York")));
+		assertEquals("10:30 PM GMT", SanguineClanPlugin.updatedTime(Instant.parse("2026-12-07T22:30:00Z"), ZoneId.of("Europe/London")));
 	}
 
 	@Test

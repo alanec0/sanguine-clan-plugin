@@ -12,7 +12,7 @@ import lombok.Value;
 @Builder
 class PanelModel
 {
-	/** e.g. "Updated 14:05"; null before the first download. */
+	/** e.g. "Updated 2:05 PM EST"; null before the first download. */
 	String dataLine;
 	/** A problem or instruction to show; null when there is none. */
 	String notice;

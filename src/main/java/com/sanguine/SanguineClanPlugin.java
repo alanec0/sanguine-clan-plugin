@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -22,6 +23,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -92,7 +94,8 @@ public class SanguineClanPlugin extends Plugin
 	private static final int RECHECK_TICKS = 100;
 	// the characters an HTTP header value may contain
 	private static final Pattern SENDABLE_TOKEN = Pattern.compile("[\\x21-\\x7e]+");
-	private static final DateTimeFormatter UPDATED_TIME = DateTimeFormatter.ofPattern("HH:mm");
+	/** e.g. "9:55 AM EST": the zone, since clanmates compare times across them. */
+	private static final DateTimeFormatter UPDATED_TIME = DateTimeFormatter.ofPattern("h:mm a z", Locale.ENGLISH);
 
 	@Inject
 	private Client client;
@@ -1136,7 +1139,12 @@ public class SanguineClanPlugin extends Plugin
 
 	private String time(Instant instant)
 	{
-		return UPDATED_TIME.format(instant.atZone(clock.getZone()));
+		return updatedTime(instant, clock.getZone());
+	}
+
+	static String updatedTime(Instant instant, ZoneId zone)
+	{
+		return UPDATED_TIME.format(instant.atZone(zone));
 	}
 
 	/** Whole days since the API was last sent a roster, this client's own uploads counted; null when it has none. */
