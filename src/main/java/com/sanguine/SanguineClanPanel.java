@@ -48,9 +48,8 @@ class SanguineClanPanel extends PluginPanel
 	private static final Color DIM_SANGUINE_RED = new Color(0x5D2420);
 	private static final Color FIRST = new Color(0xF2C94C);
 	private static final Color SECOND = new Color(0x9CC3EB);
-	private static final Color THIRD = new Color(0xD08A4E);
+	private static final Color THIRD = new Color(0xB08D6E);
 	private static final Color QUIET = new Color(0x8A8A8A);
-	private static final Color REWARD = new Color(0xC79BF2);
 	private static final int BORDER = 8;
 	private static final int ARROW = 12;
 	private static final ImageIcon OPEN = arrow(true, ColorScheme.LIGHT_GRAY_COLOR);
@@ -830,8 +829,6 @@ class SanguineClanPanel extends PluginPanel
 		{
 			case FIRST:
 				return FIRST;
-			case REWARD:
-				return REWARD;
 			case SECOND:
 				return SECOND;
 			case THIRD:

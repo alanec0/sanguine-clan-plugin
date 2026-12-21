@@ -120,7 +120,7 @@ public class MemberOverviewTest
 
 		assertEquals(Arrays.asList("10 clan points each, 0 of 3 left", "Open until claimed", "1st Zezima: Ultor vestige",
 			"2nd You: Executioner's axe head", "3rd Virtus robe top"), card.texts());
-		assertEquals(Arrays.asList(Tone.REWARD, Tone.PLAIN, Tone.FIRST, Tone.YOU, Tone.THIRD),
+		assertEquals(Arrays.asList(Tone.PLAIN, Tone.PLAIN, Tone.PLAIN, Tone.YOU, Tone.PLAIN),
 			card.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
 		// the infobox keeps to the reward and the deadline
 		assertEquals(". 10 clan points each, 0 of 3 left. Open until claimed.", card.terms());
@@ -355,7 +355,7 @@ public class MemberOverviewTest
 		assertEquals("Our November EHB Competition has come to a close!", post.getTitle());
 		assertEquals(Arrays.asList("1st Zezima with 179 EHB earning 20 clan points", "2nd Lynx Titan with 136 EHB",
 			"Start: " + "x".repeat(53) + "...", "+4 more", "A Mod, 2h ago"), post.texts());
-		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.PLAIN, Tone.QUIET, Tone.QUIET),
+		assertEquals(Arrays.asList(Tone.PLAIN, Tone.PLAIN, Tone.PLAIN, Tone.QUIET, Tone.QUIET),
 			post.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
 		assertEquals("https://discord.com/channels/9/30/100", post.getUrl());
 	}

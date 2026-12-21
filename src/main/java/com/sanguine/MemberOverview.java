@@ -60,8 +60,6 @@ class MemberOverview
 		BAD,
 		/** Ends within a day. */
 		SOON,
-		/** Clan points to be won. */
-		REWARD,
 		/** Who posted and when. */
 		QUIET,
 		/** Posted since the member last looked. */
@@ -501,8 +499,7 @@ class MemberOverview
 			}
 			var facts = announcement.getFacts() == null ? Stream.<Line>empty() : announcement.getFacts().stream()
 				.filter(fact -> fact.getText() != null)
-				.map(fact -> fact.getPlace() == null ? Line.plain(cut(fact.getText()))
-					: new Line(ordinal(fact.getPlace()) + " " + cut(fact.getText()), Line.place(fact.getPlace())));
+				.map(fact -> Line.plain(fact.getPlace() == null ? cut(fact.getText()) : ordinal(fact.getPlace()) + " " + cut(fact.getText())));
 			var more = Stream.of(announcement.getMoreFacts()).filter(count -> count > 0).map(count -> new Line("+" + count + " more", Tone.QUIET));
 			return new Post(headline(announcement), Tone.PLAIN, null,
 				Stream.of(facts, more, Stream.of(footer)).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()), announcement.getUrl());
@@ -527,7 +524,7 @@ class MemberOverview
 		var reward = count(bounty.getRewardClanPoints(), "clan point");
 		var ends = instant(bounty.getExpiresAt());
 		var terms = Stream.of(
-				new Line(bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward, Tone.REWARD),
+				Line.plain(bounty.getMaxWinners() > 1 ? reward + " each, " + bounty.getSlotsRemaining() + " of " + bounty.getMaxWinners() + " left" : reward),
 				bounty.getExpiresAt() == null ? Line.plain("Open until claimed") : ends == null ? null : ends(ends, now, zone))
 			.filter(Objects::nonNull);
 		var claims = bounty.getClaims() == null ? List.<ApiBounty.Claim>of() : bounty.getClaims();
@@ -540,7 +537,7 @@ class MemberOverview
 	private static Line claimLine(int place, ApiBounty.Claim claim)
 	{
 		var who = claim.isYou() ? "You: " : claim.getRsn() == null ? "" : claim.getRsn() + ": ";
-		return new Line(ordinal(place) + " " + who + claim.getItem(), claim.isYou() ? Tone.YOU : Line.place(place));
+		return new Line(ordinal(place) + " " + who + claim.getItem(), claim.isYou() ? Tone.YOU : Tone.PLAIN);
 	}
 
 	private static List<Stat> stats(MemberData data)
