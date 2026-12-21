@@ -44,9 +44,10 @@ class SanguineClanPanel extends PluginPanel
 {
 	/** The clan's red (#BB2C23), dimmed towards the panel's dark grey. */
 	private static final Color DIM_SANGUINE_RED = new Color(0x5D2420);
-	private static final Color GOLD = new Color(0xF2C94C);
-	private static final Color SILVER = new Color(0xC7CED6);
-	private static final Color BRONZE = new Color(0xD08A4E);
+	private static final Color FIRST = new Color(0xF2C94C);
+	private static final Color SECOND = new Color(0xC7CED6);
+	private static final Color THIRD = new Color(0xD08A4E);
+	private static final Color QUIET = new Color(0x8A8A8A);
 	private static final int BORDER = 8;
 	private static final int BLOCK_PADDING = 8;
 	private static final int ICON_GAP = 8;
@@ -78,6 +79,7 @@ class SanguineClanPanel extends PluginPanel
 	private final Consumer<MemberOverview.TaskAction> onTask;
 	private final Consumer<MemberOverview.SkipOrder> onBuySkips;
 	private final Consumer<String> onCollapse;
+	private final Runnable onClosed;
 	private final SpriteManager spriteManager;
 
 	// the query the field was last set to, so a redraw does not overwrite typing
@@ -90,8 +92,9 @@ class SanguineClanPanel extends PluginPanel
 	 * @param onCollapse receives the title of a section of the member view whose header was clicked
 	 */
 	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask,
-		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, SpriteManager spriteManager)
+		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, Runnable onClosed, SpriteManager spriteManager)
 	{
+		this.onClosed = onClosed;
 		this.onTask = onTask;
 		this.onBuySkips = onBuySkips;
 		this.onCollapse = onCollapse;
@@ -194,6 +197,12 @@ class SanguineClanPanel extends PluginPanel
 		}
 		views.select(staffTab);
 		staffTabs.select(nowTab);
+	}
+
+	@Override
+	public void onDeactivate()
+	{
+		onClosed.run();
 	}
 
 	void setModel(PanelModel model)
@@ -795,13 +804,15 @@ class SanguineClanPanel extends PluginPanel
 	{
 		switch (tone)
 		{
-			case GOLD:
+			case FIRST:
 			case REWARD:
-				return GOLD;
-			case SILVER:
-				return SILVER;
-			case BRONZE:
-				return BRONZE;
+				return FIRST;
+			case SECOND:
+				return SECOND;
+			case THIRD:
+				return THIRD;
+			case QUIET:
+				return QUIET;
 			case YOU:
 				return Color.WHITE;
 			case GOOD:
@@ -809,6 +820,7 @@ class SanguineClanPanel extends PluginPanel
 			case BAD:
 				return ColorScheme.PROGRESS_ERROR_COLOR;
 			case SOON:
+			case NEW:
 				return ColorScheme.BRAND_ORANGE;
 			default:
 				return ColorScheme.LIGHT_GRAY_COLOR;

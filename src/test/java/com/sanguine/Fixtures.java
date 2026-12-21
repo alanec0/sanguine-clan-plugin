@@ -145,7 +145,7 @@ final class Fixtures
 
 	static ApiAnnouncement announcement(String author, String postedAt, String text)
 	{
-		return new ApiAnnouncement(author, postedAt, text, "https://discord.com/channels/9/30/100");
+		return new ApiAnnouncement(author, postedAt, text, null, null, 0, "https://discord.com/channels/9/30/100");
 	}
 
 	/** The standing event, four tasks done and two skips in hand. */

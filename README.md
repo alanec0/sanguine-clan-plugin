@@ -33,9 +33,10 @@ you're on the mod team.
   each ends, with the icon of the week's boss, skill or raid. A weekly event shows its top 3
   and your place, from Wise Old Man. Click one to open its page,
   or a vote to open its poll in Discord.
-- **Announcements:** the start of the last few things staff posted in the Discord's
-  announcements and events channels, and of the bot's posts about votes and events. Click
-  one to open it in Discord.
+- **Announcements:** the last few things staff posted in the Discord's announcements and
+  events channels, and the bot's results posts, each as its headline and key lines
+  (placings, dates, bullets). Ones posted since you last closed the panel are marked New.
+  Click one to open it in Discord.
 - **History tab:** your last five point changes (how many points or clan points, when, and
   what each was for), the top ten on this month's points board with your own place on it,
   and who you've raided with (from `/submitraid` in #team-raid-submissions, a click away):

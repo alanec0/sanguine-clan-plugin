@@ -205,6 +205,7 @@ public class SanguineClanPlugin extends Plugin
 			action -> clientThread.invokeLater(() -> taskPressed(action)),
 			order -> clientThread.invokeLater(() -> buySkipsPressed(order)),
 			title -> clientThread.invokeLater(() -> toggleSection(title)),
+			() -> clientThread.invokeLater(this::panelClosed),
 			spriteManager);
 		navigationButton = NavigationButton.builder()
 			.tooltip("Sanguine Clan")
@@ -899,26 +900,28 @@ public class SanguineClanPlugin extends Plugin
 	}
 
 	/**
-	 * Replaces {@code box} unless it already shows {@code wanted}.
+	 * Replaces {@code box} unless it already stands for the same thing, in which case it only takes
+	 * the newer tooltip.
 	 *
 	 * @param wanted the data to show; null for no box
 	 * @return the box now on screen; null for none
 	 */
 	private ClanInfoBox onScreen(ClanInfoBox box, Object wanted, Supplier<ClanInfoBox> make)
 	{
-		if (Objects.equals(box == null ? null : box.getShown(), wanted))
+		var made = wanted == null ? null : make.get();
+		if (box != null && made != null && box.getKey().equals(made.getKey()))
 		{
+			box.setTooltip(made.getTooltip());
 			return box;
 		}
 		if (box != null)
 		{
 			infoBoxManager.removeInfoBox(box);
 		}
-		if (wanted == null)
+		if (made == null)
 		{
 			return null;
 		}
-		var made = make.get();
 		if (made.getSprite() != null)
 		{
 			spriteManager.getSpriteAsync(made.getSprite(), 0, made);
@@ -949,6 +952,28 @@ public class SanguineClanPlugin extends Plugin
 		publish();
 	}
 
+	/** What was on show has been seen: announcements are marked new only until the panel is closed. */
+	void panelClosed()
+	{
+		var newest = memberData == null || memberData.getAnnouncements() == null ? null : memberData.getAnnouncements().stream()
+			.map(announcement -> MemberOverview.instant(announcement.getPostedAt()))
+			.filter(Objects::nonNull)
+			.max(Comparator.naturalOrder())
+			.orElse(null);
+		var seen = announcementsSeen();
+		if (newest != null && (seen == null || newest.isAfter(seen)))
+		{
+			config.announcementsSeen(newest.toString());
+			publish();
+		}
+	}
+
+	/** Null until the panel has been closed once, so a first look marks nothing new. */
+	private Instant announcementsSeen()
+	{
+		return MemberOverview.instant(config.announcementsSeen());
+	}
+
 	private Set<String> collapsedSections()
 	{
 		return Arrays.stream(config.collapsedSections().split("\n"))
@@ -965,7 +990,7 @@ public class SanguineClanPlugin extends Plugin
 			.lookupRankIcon(rankIcon(lookedUp));
 		if (memberData != null)
 		{
-			var overview = MemberOverview.of(memberData, clock.instant(), clock.getZone());
+			var overview = MemberOverview.of(memberData, clock.instant(), clock.getZone(), announcementsSeen());
 			model.dataLine("Updated " + time(lastSync))
 				.accountName(syncedAccount)
 				.rankIcon(rankIcon(clanTitle(syncedAccount)))

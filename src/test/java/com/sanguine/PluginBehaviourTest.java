@@ -546,7 +546,7 @@ public class PluginBehaviourTest
 		assertEquals("Vorkath", model.getOverview().getSlayerTask().getTitle());
 		assertEquals("December Bingo", model.getOverview().getEvents().get(0).getTitle());
 		assertEquals(Collections.singletonList("Drop: Onyx"), model.getOverview().getRecentPoints().get(0).texts());
-		assertEquals(Collections.singletonList("Raid night"), model.getOverview().getAnnouncements().get(0).texts());
+		assertEquals("Raid night", model.getOverview().getAnnouncements().get(0).getTitle());
 		assertEquals(RECORDS.getApprovals(), model.getApprovals());
 		// what did arrive is the new download's: the member the earlier roster check is about
 		assertEquals(Collections.singletonList("Gone Away"), model.getRoster().getLeftClan());
@@ -1077,7 +1077,7 @@ public class PluginBehaviourTest
 		// an exception while drawing fails the test here; on the real event thread it would only be logged
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager);
 			panel.setModel(model);
 			// the member view comes first; the staff tabs are not in the panel until their view is chosen
 			assertEquals(Arrays.asList("Clan 1", "History", "Staff 6"), titles(tabsOf(panel)));
@@ -1135,7 +1135,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager);
 			panel.setModel(model);
 			var tabs = tabsOf(panel);
 			assertEquals(Arrays.asList("Clan 1", "History"), titles(tabs));
@@ -1187,7 +1187,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(open);
 			assertNotNull(labelWith(panel, "Zulrah"));
 			panel.setModel(collapsed);
@@ -1217,7 +1217,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(open);
 			var tabs = tabsOf(panel);
 			views(tabs).select(tabs.get(1));
@@ -1384,7 +1384,7 @@ public class PluginBehaviourTest
 		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z"));
 
 		var refused = plugin.buildModel();
-		assertEquals("You still have a task. Free new task from 16:00.", refused.getTaskNotice());
+		assertEquals("You still have a task. Free new task in 4h.", refused.getTaskNotice());
 		// what was downloaded said there was no task, and it was wrong
 		assertFalse(refused.getOverview().getTaskAction().isAvailable());
 		press(false);
@@ -1700,7 +1700,7 @@ public class PluginBehaviourTest
 		// a lookup shows the rank of the account looked up, here the alt
 		assertEquals(altIcon, model.getLookupRankIcon());
 		assertEquals("Rank: Sage", model.getLookup().getDetails().get(0));
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager).setModel(model));
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertEquals("Main One", plugin.buildModel().getAccountName());
@@ -1760,7 +1760,7 @@ public class PluginBehaviourTest
 
 		var shown = ArgumentCaptor.forClass(InfoBox.class);
 		verify(infoBoxManager).addInfoBox(shown.capture());
-		assertEquals("Sanguine slayer task: Vorkath</br>Free new task from 16:00", shown.getValue().getTooltip());
+		assertEquals("Sanguine slayer task: Vorkath</br>Free new task in 4h", shown.getValue().getTooltip());
 		verify(spriteManager).getSpriteAsync(anyInt(), eq(0), eq(shown.getValue()));
 
 		when(config.taskInfoBox()).thenReturn(false);
@@ -1785,7 +1785,7 @@ public class PluginBehaviourTest
 		var shown = ArgumentCaptor.forClass(InfoBox.class);
 		verify(infoBoxManager).addInfoBox(shown.capture());
 		assertEquals("2", shown.getValue().getText());
-		assertEquals("Sanguine bounties</br>Zulrah. 10 clan points. Open until claimed.</br>Vorkath. 10 clan points. Ends 18:30.",
+		assertEquals("Sanguine bounties</br>Zulrah. 10 clan points. Open until claimed.</br>Vorkath. 10 clan points. Ends in 7h.",
 			shown.getValue().getTooltip());
 
 		// the same two a download later: the box stays as it is

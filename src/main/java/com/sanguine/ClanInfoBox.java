@@ -2,6 +2,7 @@ package com.sanguine;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -14,19 +15,22 @@ import net.runelite.client.ui.overlay.infobox.InfoBox;
 class ClanInfoBox extends InfoBox
 {
 	private final String name;
-	/** The data the box was built from, compared to decide whether to rebuild it. */
+	/**
+	 * What the box stands for: the task's boss, or which bounties are open. A box with the same key
+	 * stays on screen and only takes the newer tooltip, whose times move on by themselves.
+	 */
 	@Getter
-	private final Object shown;
+	private final Object key;
 	/** Sprite to draw instead of the placeholder image; null to keep the image. */
 	@Getter
 	private final Integer sprite;
 	private final String text;
 
-	private ClanInfoBox(BufferedImage image, Plugin plugin, String name, Object shown, Integer sprite, String text, List<String> lines)
+	private ClanInfoBox(BufferedImage image, Plugin plugin, String name, Object key, Integer sprite, String text, List<String> lines)
 	{
 		super(image, plugin);
 		this.name = name;
-		this.shown = shown;
+		this.key = key;
 		this.sprite = sprite;
 		this.text = text;
 		// tooltips render tags, and the names come from the API
@@ -37,7 +41,7 @@ class ClanInfoBox extends InfoBox
 	{
 		var lines = Stream.concat(Stream.of("Sanguine slayer task: " + task.getTitle()), task.texts().stream())
 			.collect(Collectors.toUnmodifiableList());
-		return new ClanInfoBox(image, plugin, "SanguineSlayerTask", task, task.getSprite(), null, lines);
+		return new ClanInfoBox(image, plugin, "SanguineSlayerTask", Arrays.asList(task.getTitle(), task.getSprite()), task.getSprite(), null, lines);
 	}
 
 	/** One box for all open bounties: the count as its text, the list as its tooltip. */
@@ -46,7 +50,8 @@ class ClanInfoBox extends InfoBox
 		var heading = bounties.size() == 1 ? "Sanguine bounty" : "Sanguine bounties";
 		var lines = Stream.concat(Stream.of(heading), bounties.stream().map(bounty -> bounty.getTitle() + bounty.terms()))
 			.collect(Collectors.toUnmodifiableList());
-		return new ClanInfoBox(image, plugin, "SanguineBounties", bounties, HiscoreSkill.BOUNTY_HUNTER_HUNTER.getSpriteId(),
+		var ids = bounties.stream().map(MemberOverview.Card::getId).collect(Collectors.toUnmodifiableList());
+		return new ClanInfoBox(image, plugin, "SanguineBounties", ids, HiscoreSkill.BOUNTY_HUNTER_HUNTER.getSpriteId(),
 			String.valueOf(bounties.size()), lines);
 	}
 

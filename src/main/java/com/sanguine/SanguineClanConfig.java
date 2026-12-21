@@ -170,6 +170,26 @@ public interface SanguineClanConfig extends Config
 	}
 
 	String COLLAPSED_SECTIONS = "collapsedSections";
+	String ANNOUNCEMENTS_SEEN = "announcementsSeen";
+
+	@ConfigItem(
+		keyName = ANNOUNCEMENTS_SEEN,
+		name = "Announcements seen",
+		description = "ISO time of the newest announcement shown before the panel was last closed",
+		hidden = true
+	)
+	default String announcementsSeen()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+		keyName = ANNOUNCEMENTS_SEEN,
+		name = "",
+		description = ""
+	)
+	void announcementsSeen(String postedAt);
+
 
 	@ConfigItem(
 		keyName = COLLAPSED_SECTIONS,

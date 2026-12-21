@@ -104,7 +104,7 @@ public class MemberOverviewTest
 
 		assertEquals("b1", card.getId());
 		assertEquals("Artio", card.getTitle());
-		assertEquals(Arrays.asList("10 clan points each, 2 of 3 left", "Ends 18:30", "Also counts: Callisto",
+		assertEquals(Arrays.asList("10 clan points each, 2 of 3 left", "Ends in 7h", "Also counts: Callisto",
 			"Only counts: Voidwaker Hilt", "Bring a friend."), card.texts());
 	}
 
@@ -115,7 +115,7 @@ public class MemberOverviewTest
 			Fixtures.bounty("b1", Fixtures.task("Zulrah"), "2026-12-09T08:00:00.000Z"),
 			Fixtures.bounty("b2", Fixtures.task("Vorkath"), null));
 
-		assertEquals(Arrays.asList("10 clan points", "Ends 9 Dec 08:00"), overview.getBounties().get(0).texts());
+		assertEquals(Arrays.asList("10 clan points", "Ends in 1d 20h"), overview.getBounties().get(0).texts());
 		assertEquals(Arrays.asList("10 clan points", "Open until claimed"), overview.getBounties().get(1).texts());
 	}
 
@@ -179,9 +179,9 @@ public class MemberOverviewTest
 
 		// a gain is green, a loss red
 		assertEquals(Arrays.asList(
-			new MemberOverview.Post("+10 clan points, 09:00", Tone.GOOD, HiscoreSkill.ZULRAH.getSpriteId(), Collections.singletonList(Line.plain("Bounty: Zulrah")), null),
-			new MemberOverview.Post("+1 point, 5 Dec 20:30", Tone.GOOD, null, Collections.singletonList(Line.plain("Drop: Onyx")), null),
-			new MemberOverview.Post("-3 clan points, 4 Dec 20:30", Tone.BAD, null, Collections.singletonList(Line.plain("Task skips bought")), null)), recent);
+			new MemberOverview.Post("+10 clan points, 3h ago", Tone.GOOD, HiscoreSkill.ZULRAH.getSpriteId(), Collections.singletonList(Line.plain("Bounty: Zulrah")), null),
+			new MemberOverview.Post("+1 point, 1d ago", Tone.GOOD, null, Collections.singletonList(Line.plain("Drop: Onyx")), null),
+			new MemberOverview.Post("-3 clan points, 2d ago", Tone.BAD, null, Collections.singletonList(Line.plain("Task skips bought")), null)), recent);
 	}
 
 	@Test
@@ -211,11 +211,11 @@ public class MemberOverviewTest
 
 		var board = withMonthly("1", Fixtures.monthly(standings));
 
-		assertEquals("You are #11 of 11 in December", board.getTitle());
-		assertEquals(Arrays.asList("1. Has 5120: 5,120", "2. Has 900: 900", "2. Has 900: 900", "4. Has 300: 300", "5. Has 260: 260",
-			"6. Has 259: 259", "7. Has 258: 258", "8. Has 257: 257", "9. Has 256: 256", "10. Has 255: 255"), board.texts());
+		assertEquals("You are 11th of 11 in December", board.getTitle());
+		assertEquals(Arrays.asList("1st Has 5120: 5,120", "2nd Has 900: 900", "2nd Has 900: 900", "4th Has 300: 300", "5th Has 260: 260",
+			"6th Has 259: 259", "7th Has 258: 258", "8th Has 257: 257", "9th Has 256: 256", "10th Has 255: 255"), board.texts());
 		// medals by place, so a tie for second leaves no bronze
-		assertEquals(Arrays.asList(Tone.GOLD, Tone.SILVER, Tone.SILVER, Tone.PLAIN),
+		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.SECOND, Tone.PLAIN),
 			board.getDetails().stream().limit(4).map(Line::getTone).collect(Collectors.toList()));
 	}
 
@@ -225,7 +225,7 @@ public class MemberOverviewTest
 		var board = withMonthly("1", Fixtures.monthly(Fixtures.standing("2", "First", 50), Fixtures.standing("3", "Second", 40),
 			Fixtures.standing("4", "Third", 30), Fixtures.standing("1", "Main One", 20)));
 
-		assertEquals(Arrays.asList(Tone.GOLD, Tone.SILVER, Tone.BRONZE, Tone.YOU), board.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
+		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.THIRD, Tone.YOU), board.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
 	}
 
 	@Test
@@ -234,7 +234,7 @@ public class MemberOverviewTest
 		var board = withMonthly("1", Fixtures.monthly(Fixtures.standing("2", "Has 40", 40)));
 
 		assertEquals("No points yet in December", board.getTitle());
-		assertEquals(Arrays.asList("1. Has 40: 40"), board.texts());
+		assertEquals(Arrays.asList("1st Has 40: 40"), board.texts());
 	}
 
 	@Test
@@ -258,7 +258,7 @@ public class MemberOverviewTest
 			Fixtures.event("Boss of the Week: Vorkath", "vorkath", "2026-12-14T00:00:00.000Z", "https://wiseoldman.net/competitions/501"),
 			Fixtures.event("December Bingo", null, null, null)), null).getEvents();
 
-		assertEquals(MemberOverview.Post.plain("Boss of the Week: Vorkath", HiscoreSkill.VORKATH.getSpriteId(), Collections.singletonList("Ends 14 Dec 00:00"),
+		assertEquals(MemberOverview.Post.plain("Boss of the Week: Vorkath", HiscoreSkill.VORKATH.getSpriteId(), Collections.singletonList("Ends in 6d 12h"),
 			"https://wiseoldman.net/competitions/501"), events.get(0));
 		assertEquals(MemberOverview.Post.plain("December Bingo", null, Collections.emptyList(), null), events.get(1));
 	}
@@ -277,10 +277,10 @@ public class MemberOverviewTest
 
 		var events = withNews(Arrays.asList(skill, boss, quiet), null).getEvents();
 
-		assertEquals(Arrays.asList("1. Lynx Titan: 1.25M XP", "2. Zezima: 182K XP", "2. Other: 182K XP", "You: #2 of 37, 182K XP"), events.get(0).texts());
-		assertEquals(Arrays.asList("1. Lynx Titan: 1.25M kc", "You: no gain yet"), events.get(1).texts());
+		assertEquals(Arrays.asList("1st Lynx Titan: 1.25M XP", "2nd Zezima: 182K XP", "2nd Other: 182K XP", "You: 2nd of 37, 182K XP"), events.get(0).texts());
+		assertEquals(Arrays.asList("1st Lynx Titan: 1.25M kc", "You: no gain yet"), events.get(1).texts());
 		assertEquals(Collections.singletonList("No gains yet."), events.get(2).texts());
-		assertEquals(Arrays.asList(Tone.GOLD, Tone.SILVER, Tone.SILVER, Tone.YOU), events.get(0).getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
+		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.SECOND, Tone.YOU), events.get(0).getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
 	}
 
 	@Test
@@ -293,8 +293,8 @@ public class MemberOverviewTest
 
 		var events = withNews(Arrays.asList(ehb, clues), null).getEvents();
 
-		assertEquals("1. Zezima: 12.4 EHB", events.get(0).texts().get(0));
-		assertEquals("1. Zezima: 31", events.get(1).texts().get(0));
+		assertEquals("1st Zezima: 12.4 EHB", events.get(0).texts().get(0));
+		assertEquals("1st Zezima: 31", events.get(1).texts().get(0));
 	}
 
 	@Test
@@ -324,17 +324,59 @@ public class MemberOverviewTest
 	}
 
 	@Test
-	public void anAnnouncementSaysWhoPostedItAndWhenAndALongOneIsCutShort()
+	public void anAnnouncementIsItsHeadlineOverItsKeyLinesWithWhoPostedItUnderneath()
 	{
-		var posts = withNews(null, Arrays.asList(
-			Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Raid night\non Friday"),
-			Fixtures.announcement("A Mod", "2026-12-05T20:00:00.000Z", String.join("", Collections.nCopies(400, "x"))))).getAnnouncements();
+		var results = Fixtures.with(Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Our November EHB Competition has come to a close!"),
+			"headline", "Our November EHB Competition has come to a close!",
+			"facts", Arrays.asList(new ApiAnnouncement.Fact("Zezima with 179 EHB earning 20 clan points", 1),
+				new ApiAnnouncement.Fact("Lynx Titan with 136 EHB", 2), new ApiAnnouncement.Fact("Start: " + "x".repeat(100), null)),
+			"moreFacts", 4);
 
-		assertEquals("A Mod, 09:30", posts.get(0).getTitle());
-		assertEquals(Collections.singletonList("Raid night\non Friday"), posts.get(0).texts());
-		assertEquals("https://discord.com/channels/9/30/100", posts.get(0).getUrl());
-		assertEquals("A Mod, 5 Dec 20:00", posts.get(1).getTitle());
-		assertEquals(123, posts.get(1).texts().get(0).length());
+		var post = withNews(null, Collections.singletonList(results)).getAnnouncements().get(0);
+
+		assertEquals("Our November EHB Competition has come to a close!", post.getTitle());
+		assertEquals(Arrays.asList("1st Zezima with 179 EHB earning 20 clan points", "2nd Lynx Titan with 136 EHB",
+			"Start: " + "x".repeat(53) + "...", "+4 more", "A Mod, 2h ago"), post.texts());
+		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.PLAIN, Tone.QUIET, Tone.QUIET),
+			post.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
+		assertEquals("https://discord.com/channels/9/30/100", post.getUrl());
+	}
+
+	@Test
+	public void anAnnouncementWithNoHeadlineFromTheApiShowsTheStartOfItsText()
+	{
+		var post = withNews(null, Collections.singletonList(
+			Fixtures.announcement("A Mod", "2026-11-05T20:00:00.000Z", String.join("", Collections.nCopies(400, "x"))))).getAnnouncements().get(0);
+
+		assertEquals(63, post.getTitle().length());
+		assertEquals(Collections.singletonList("A Mod, 5 Nov"), post.texts());
+	}
+
+	@Test
+	public void anAnnouncementPostedSinceTheMemberLastLookedIsMarkedNew()
+	{
+		var data = Fixtures.memberDownload(null);
+		var news = new MemberData(data.getMe(), data.getBounties(), null, false, null, data.getRecords(), null, Arrays.asList(
+			Fixtures.announcement("A Mod", "2026-12-07T09:30:00.000Z", "Newer"),
+			Fixtures.announcement("A Mod", "2026-12-06T09:30:00.000Z", "Seen")), null, null, null);
+
+		var posts = MemberOverview.of(news, NOW, ZoneOffset.UTC, java.time.Instant.parse("2026-12-06T09:30:00Z")).getAnnouncements();
+
+		assertEquals(new Line("New - A Mod, 2h ago", Tone.NEW), posts.get(0).getDetails().get(0));
+		assertEquals(new Line("A Mod, 1d ago", Tone.QUIET), posts.get(1).getDetails().get(0));
+		// never looked: nothing is new
+		assertEquals(Tone.QUIET, MemberOverview.of(news, NOW, ZoneOffset.UTC).getAnnouncements().get(0).getDetails().get(0).getTone());
+	}
+
+	@Test
+	public void placesAreOrdinalsAndTimeLeftRoundsUp()
+	{
+		assertEquals(Arrays.asList("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "101st", "111th"),
+			Stream.of(1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111).map(MemberOverview::ordinal).collect(Collectors.toList()));
+		assertEquals("in 4h", MemberOverview.until(NOW.plus(Duration.ofMinutes(181)), NOW, ZoneOffset.UTC));
+		assertEquals("in 1d", MemberOverview.until(NOW.plus(Duration.ofHours(24)), NOW, ZoneOffset.UTC));
+		assertEquals("in 45m", MemberOverview.until(NOW.plus(Duration.ofMinutes(45)), NOW, ZoneOffset.UTC));
+		assertEquals("14 Dec 12:00", MemberOverview.until(NOW.plus(Duration.ofDays(7)), NOW, ZoneOffset.UTC));
 	}
 
 	@Test
@@ -374,7 +416,7 @@ public class MemberOverviewTest
 		var free = overview(Fixtures.slayer(with(task, "freeNewTaskAt", "2026-12-07T11:00:00.000Z")));
 
 		assertEquals("Cerberus", waiting.getSlayerTask().getTitle());
-		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task from 16:00"),
+		assertEquals(Arrays.asList("This one can only be fought with a Hellhound slayer task.", "Free new task in 4h"),
 			waiting.getSlayerTask().texts());
 		assertEquals("A free new task is available", free.getSlayerTask().texts().get(1));
 		assertEquals(Arrays.asList("4 tasks completed, 2 skips", "40 clan points to spend"), waiting.getSlayerNotes());
@@ -479,9 +521,9 @@ public class MemberOverviewTest
 	@Test
 	public void aRefusalSaysWhyAndWhenANewTaskIsFree()
 	{
-		assertEquals("You still have a task. Free new task from 16:00.",
+		assertEquals("You still have a task. Free new task in 4h.",
 			notice(new TaskRoll(TaskRoll.Outcome.TASK_IN_HAND, null, "2026-12-07T16:00:00.000Z")));
-		assertEquals("No skips left. Free new task from 9 Dec 08:00.",
+		assertEquals("No skips left. Free new task in 1d 20h.",
 			notice(new TaskRoll(TaskRoll.Outcome.NO_SKIPS, null, "2026-12-09T08:00:00.000Z")));
 		assertEquals("You still have a task.", notice(TaskRoll.of(TaskRoll.Outcome.TASK_IN_HAND)));
 		assertEquals("You just got a task.", notice(TaskRoll.of(TaskRoll.Outcome.ALREADY_ROLLED)));
