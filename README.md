@@ -51,7 +51,7 @@ you're on the mod team.
   you see them.
 
 Infoboxes and chat messages can each be turned off in the settings. Click the header of a
-section (Slayer task, Bounties, Recent points and so on) to hide it; click again to bring it
+section (Slayer task, Bounties, the staff roster lists and so on) to hide it; click again to bring it
 back. The plugin remembers which ones you've hidden.
 
 ## Staff tools

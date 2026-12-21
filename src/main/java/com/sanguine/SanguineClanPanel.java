@@ -433,11 +433,11 @@ class SanguineClanPanel extends PluginPanel
 			rankWork = report.getRankMismatches().size() + report.getBlacklistedInClan().size();
 			rosterWork = report.getNameChanges().size() + report.getLeftClan().size() + report.getUnknownInClan().size();
 			addRanks(report);
-			addRoster(report);
-			addRecentJoins(model.getRecentJoins());
+			addRoster(report, model.getCollapsed());
+			addRecentJoins(model.getRecentJoins(), model.getCollapsed());
 			if (model.getInactive() != null)
 			{
-				addInactive(model.getInactive(), model.getInactiveDays());
+				addInactive(model.getInactive(), model.getInactiveDays(), model.getCollapsed());
 			}
 		}
 
@@ -550,7 +550,7 @@ class SanguineClanPanel extends PluginPanel
 			stale ? ColorScheme.BRAND_ORANGE : ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
 	}
 
-	private void addRoster(RosterReport report)
+	private void addRoster(RosterReport report, Set<String> collapsed)
 	{
 		if (report.isUnchecked())
 		{
@@ -559,9 +559,8 @@ class SanguineClanPanel extends PluginPanel
 				ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
 		}
 
-		if (!report.getNameChanges().isEmpty())
+		if (!report.getNameChanges().isEmpty() && open(roster, "Name changes", header("Probable name changes", report.getNameChanges().size()), collapsed))
 		{
-			roster.add(header("Probable name changes", report.getNameChanges().size()));
 			for (var change : report.getNameChanges())
 			{
 				var recordedAs = "Recorded as " + change.getOldName() + (change.isAlt() ? " (alt)" : "");
@@ -572,33 +571,38 @@ class SanguineClanPanel extends PluginPanel
 			}
 		}
 
-		if (!report.getLeftClan().isEmpty())
+		if (!report.getLeftClan().isEmpty() && open(roster, "Left the clan", header("Left the clan, still verified", report.getLeftClan().size()), collapsed))
 		{
-			roster.add(header("Left the clan, still verified", report.getLeftClan().size()));
 			report.getLeftClan().forEach(name -> roster.add(row(name, null, "Was in the in-game clan before", ColorScheme.BRAND_ORANGE)));
 		}
 
-		roster.add(header("In the clan, unrecorded", report.getUnknownInClan().size()));
-		report.getUnknownInClan().forEach(name -> roster.add(row(name, null, "No verified member has this name", ColorScheme.BRAND_ORANGE)));
+		if (open(roster, "Unrecorded", header("In the clan, unrecorded", report.getUnknownInClan().size()), collapsed))
+		{
+			report.getUnknownInClan().forEach(name -> roster.add(row(name, null, "No verified member has this name", ColorScheme.BRAND_ORANGE)));
+		}
 
-		roster.add(header("Verified, not in the clan", report.getMissingFromClan().size()));
-		report.getMissingFromClan().forEach(name -> roster.add(row(name, null, "Main account is not in the in-game clan", ColorScheme.LIGHT_GRAY_COLOR)));
+		if (open(roster, "Not in the clan", header("Verified, not in the clan", report.getMissingFromClan().size()), collapsed))
+		{
+			report.getMissingFromClan().forEach(name -> roster.add(row(name, null, "Main account is not in the in-game clan", ColorScheme.LIGHT_GRAY_COLOR)));
+		}
 	}
 
-	private void addRecentJoins(List<RecentJoin> joins)
+	private void addRecentJoins(List<RecentJoin> joins, Set<String> collapsed)
 	{
-		if (joins.isEmpty())
+		if (joins.isEmpty() || !open(roster, "Recent joins", header("Joined in the last " + RecentJoin.DAYS + " days", joins.size()), collapsed))
 		{
 			return;
 		}
-		roster.add(header("Joined in the last " + RecentJoin.DAYS + " days", joins.size()));
 		joins.forEach(join ->
 			roster.add(row(join.getName(), join.getStanding().getLabel(), join.describe(), standingColor(join.getStanding(), false))));
 	}
 
-	private void addInactive(List<Inactivity.Entry> inactive, int days)
+	private void addInactive(List<Inactivity.Entry> inactive, int days, Set<String> collapsed)
 	{
-		roster.add(header("Quiet for " + days + "+ days", inactive.size()));
+		if (!open(roster, "Quiet", header("Quiet for " + days + "+ days", inactive.size()), collapsed))
+		{
+			return;
+		}
 		inactive.forEach(entry -> roster.add(row(entry.getName(), null, entry.describe(), ColorScheme.LIGHT_GRAY_COLOR)));
 	}
 

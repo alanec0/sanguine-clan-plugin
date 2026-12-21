@@ -1107,6 +1107,26 @@ public class PluginBehaviourTest
 			panel.showLookup();
 			assertTrue(tabs.get(3).isSelected());
 		});
+
+		// the roster's sections hide under their headers, the count still showing
+		when(config.collapsedSections()).thenReturn("Left the clan");
+		var collapsed = plugin.buildModel();
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
+			panel.setModel(model);
+			panel.showLookup();
+			var roster = tabsOf(panel).get(5);
+			((MaterialTabGroup) roster.getParent()).select(roster);
+			assertNotNull(labelWith(panel, "Gone Away"));
+			panel.setModel(collapsed);
+			assertNull(labelWith(panel, "Gone Away"));
+			assertNotNull(labelWith(panel, "Left the clan, still verified (1)"));
+
+			var header = labelWith(panel, "Quiet for 1+ days (1)").getParent();
+			header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+		});
+		verify(config).collapsedSections("Left the clan\nQuiet");
 	}
 
 	private static MaterialTabGroup views(List<MaterialTab> tabs)
