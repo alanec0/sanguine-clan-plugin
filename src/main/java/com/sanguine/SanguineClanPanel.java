@@ -240,7 +240,6 @@ class SanguineClanPanel extends PluginPanel
 		{
 			addOverview(overview, model);
 		}
-		clanTab.setText(tabTitle("Clan", overview == null ? 0 : overview.getBounties().size()));
 		setHistory(overview, model.getCollapsed());
 
 		if (model.isStaff())
