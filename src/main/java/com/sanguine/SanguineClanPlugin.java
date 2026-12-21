@@ -909,18 +909,21 @@ public class SanguineClanPlugin extends Plugin
 		}
 	}
 
-	/** A chat message only this client sees, with {@code name} highlighted. */
+	/**
+	 * A chat message only this client sees, with {@code name} highlighted.
+	 * Tags are removed because parts come from the API, some typed in Discord.
+	 */
 	private void say(String lead, String name, String rest)
 	{
 		chatMessageManager.queue(QueuedMessage.builder()
 			.type(ChatMessageType.CONSOLE)
 			.runeLiteFormattedMessage(new ChatMessageBuilder()
 				.append(ChatColorType.NORMAL)
-				.append(lead)
+				.append(Text.removeTags(lead))
 				.append(ChatColorType.HIGHLIGHT)
-				.append(name)
+				.append(Text.removeTags(name))
 				.append(ChatColorType.NORMAL)
-				.append(rest)
+				.append(Text.removeTags(rest))
 				.build())
 			.build());
 	}
