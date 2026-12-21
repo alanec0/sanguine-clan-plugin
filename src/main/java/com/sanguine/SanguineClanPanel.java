@@ -7,6 +7,8 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.Polygon;
+import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
@@ -49,6 +51,11 @@ class SanguineClanPanel extends PluginPanel
 	private static final Color THIRD = new Color(0xD08A4E);
 	private static final Color QUIET = new Color(0x8A8A8A);
 	private static final int BORDER = 8;
+	private static final int ARROW = 12;
+	private static final ImageIcon OPEN = arrow(true, ColorScheme.LIGHT_GRAY_COLOR);
+	private static final ImageIcon OPEN_HOVER = arrow(true, Color.WHITE);
+	private static final ImageIcon SHUT = arrow(false, ColorScheme.LIGHT_GRAY_COLOR);
+	private static final ImageIcon SHUT_HOVER = arrow(false, Color.WHITE);
 	private static final int BLOCK_PADDING = 8;
 	private static final int ICON_GAP = 8;
 	/** No boss, raid or skill sprite is wider. */
@@ -359,7 +366,8 @@ class SanguineClanPanel extends PluginPanel
 	{
 		var shown = !collapsed.contains(title);
 		var row = headerRow(header);
-		row.add(line(shown ? "-" : "+", ColorScheme.LIGHT_GRAY_COLOR), BorderLayout.EAST);
+		var arrow = new JLabel(shown ? OPEN : SHUT);
+		row.add(arrow, BorderLayout.EAST);
 		row.setToolTipText(shown ? "Click to hide" : "Click to show");
 		row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		row.addMouseListener(new MouseAdapter()
@@ -368,6 +376,18 @@ class SanguineClanPanel extends PluginPanel
 			public void mousePressed(MouseEvent e)
 			{
 				onCollapse.accept(title);
+			}
+
+			@Override
+			public void mouseEntered(MouseEvent e)
+			{
+				arrow.setIcon(shown ? OPEN_HOVER : SHUT_HOVER);
+			}
+
+			@Override
+			public void mouseExited(MouseEvent e)
+			{
+				arrow.setIcon(shown ? OPEN : SHUT);
 			}
 		});
 		tab.add(row);
@@ -900,6 +920,19 @@ class SanguineClanPanel extends PluginPanel
 	}
 
 	/** A single-line label. The text comes from the API, so HTML rendering is disabled. */
+	/** A filled triangle: pointing down for an open section, right for a collapsed one. */
+	private static ImageIcon arrow(boolean down, Color color)
+	{
+		var image = new BufferedImage(ARROW, ARROW, BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		graphics.setColor(color);
+		graphics.fillPolygon(down ? new Polygon(new int[]{1, 11, 6}, new int[]{3, 3, 9}, 3)
+			: new Polygon(new int[]{3, 3, 9}, new int[]{1, 11, 6}, 3));
+		graphics.dispose();
+		return new ImageIcon(image);
+	}
+
 	private static JLabel line(String text, Color color)
 	{
 		var label = new JLabel();
