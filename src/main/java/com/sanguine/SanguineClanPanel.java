@@ -45,7 +45,7 @@ class SanguineClanPanel extends PluginPanel
 	/** The clan's red (#BB2C23), dimmed towards the panel's dark grey. */
 	private static final Color DIM_SANGUINE_RED = new Color(0x5D2420);
 	private static final Color FIRST = new Color(0xF2C94C);
-	private static final Color SECOND = new Color(0xC7CED6);
+	private static final Color SECOND = new Color(0x9CC3EB);
 	private static final Color THIRD = new Color(0xD08A4E);
 	private static final Color QUIET = new Color(0x8A8A8A);
 	private static final int BORDER = 8;
