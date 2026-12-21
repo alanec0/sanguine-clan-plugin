@@ -1346,6 +1346,20 @@ public class PluginBehaviourTest
 	}
 
 	@Test
+	public void anAnnouncementsTagsDoNotReachChat()
+	{
+		when(config.announcementNotice()).thenReturn(true);
+		keepAnnouncementMarks();
+		logIn();
+		onDownloaded.accept(withNews(news("2026-12-06T09:00:00.000Z", "Old news")));
+
+		onDownloaded.accept(withNews(news("2026-12-07T10:00:00.000Z", "<col=ff0000><img=1>Raid night</col>"),
+			news("2026-12-06T09:00:00.000Z", "Old news")));
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Raid night") && !message.contains("ff0000") && !message.contains("<img"));
+	}
+
+	@Test
 	public void manyNewAnnouncementsTakeTwoChatLines()
 	{
 		when(config.announcementNotice()).thenReturn(true);
