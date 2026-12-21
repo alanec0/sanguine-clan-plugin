@@ -108,7 +108,7 @@ final class Fixtures
 	/** @param metric null for an event that is about no one boss, skill or raid */
 	static ApiEvent event(String title, String metric, String endsAt, String url)
 	{
-		return new ApiEvent(title, metric, null, endsAt, url);
+		return new ApiEvent(title, metric, null, endsAt, url, null);
 	}
 
 	static ApiEvent began(ApiEvent event, String startsAt)

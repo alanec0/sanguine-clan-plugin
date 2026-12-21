@@ -245,6 +245,25 @@ public class MemberOverviewTest
 	}
 
 	@Test
+	public void aWeeklyEventShowsTheTopThreeAndWhereTheMemberStands()
+	{
+		var top = Arrays.asList(new ApiEvent.Competitor("Lynx Titan", 1_250_000, 1), new ApiEvent.Competitor("Zezima", 182_400, 2),
+			new ApiEvent.Competitor("Other", 182_400, 2));
+		var skill = Fixtures.with(Fixtures.event("Skill of the Week: Runecrafting", "runecrafting", null, null),
+			"standings", new ApiEvent.Standings("xp", 37, top, new ApiEvent.Competitor("Zezima", 182_400, 2)));
+		var boss = Fixtures.with(Fixtures.event("Boss of the Week: Vorkath", "vorkath", null, null),
+			"standings", new ApiEvent.Standings("kc", 2, top.subList(0, 1), null));
+		var quiet = Fixtures.with(Fixtures.event("Raid of the Week: Chambers of Xeric", "chambers_of_xeric", null, null),
+			"standings", new ApiEvent.Standings("kc", 0, Collections.emptyList(), null));
+
+		var events = withNews(Arrays.asList(skill, boss, quiet), null).getEvents();
+
+		assertEquals(Arrays.asList("1. Lynx Titan: 1.25M XP", "2. Zezima: 182K XP", "2. Other: 182K XP", "You: #2 of 37, 182K XP"), events.get(0).getDetails());
+		assertEquals(Arrays.asList("1. Lynx Titan: 1.25M kc", "You: no gain yet"), events.get(1).getDetails());
+		assertEquals(Collections.singletonList("No gains yet."), events.get(2).getDetails());
+	}
+
+	@Test
 	public void aWeeklyEventShowsTheIconOfItsBossRaidOrSkill()
 	{
 		var events = withNews(Arrays.asList(

@@ -30,7 +30,8 @@ you're on the mod team.
   what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
   votes that pick them, learner raids, a slayer competition, a tile race or bingo) and when
-  each ends, with the icon of the week's boss, skill or raid. Click one to open its page,
+  each ends, with the icon of the week's boss, skill or raid. A weekly event shows its top 3
+  and your place, from Wise Old Man. Click one to open its page,
   or a vote to open its poll in Discord.
 - **Announcements:** the start of the last few things staff posted in the Discord's
   announcements and events channels, and of the bot's posts about votes and events. Click

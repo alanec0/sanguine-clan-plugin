@@ -1,6 +1,7 @@
 package com.sanguine;
 
 import com.sanguine.api.ApiBounty;
+import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiMonthlyLeaderboard;
 import com.sanguine.api.ApiPointChange;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Value;
@@ -304,8 +306,28 @@ class MemberOverview
 		return data.getEvents().stream().map(event ->
 		{
 			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> "Ends " + format(end, now, zone));
-			return new Post(event.getTitle(), Metrics.sprite(event.getMetric()), ends.collect(Collectors.toUnmodifiableList()), event.getUrl());
+			return new Post(event.getTitle(), Metrics.sprite(event.getMetric()),
+				Stream.concat(ends, standings(event.getStandings())).collect(Collectors.toUnmodifiableList()), event.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
+	}
+
+	/** The top of a competition and the member's place in it, one line each. */
+	private static Stream<String> standings(ApiEvent.Standings standings)
+	{
+		if (standings == null || standings.getTop() == null)
+		{
+			return Stream.empty();
+		}
+		if (standings.getCompetitors() == 0)
+		{
+			return Stream.of("No gains yet.");
+		}
+		var unit = ApiEvent.XP.equals(standings.getUnit()) ? " XP" : " kc";
+		Function<ApiEvent.Competitor, String> gained = competitor -> QuantityFormatter.quantityToStackSize(competitor.getGained()) + unit;
+		var you = standings.getYou();
+		return Stream.concat(
+			standings.getTop().stream().map(competitor -> competitor.getRank() + ". " + competitor.getRsn() + ": " + gained.apply(competitor)),
+			Stream.of(you == null ? "You: no gain yet" : "You: #" + you.getRank() + " of " + standings.getCompetitors() + ", " + gained.apply(you)));
 	}
 
 	private static List<Post> recentPoints(MemberData data, Instant now, ZoneId zone)
