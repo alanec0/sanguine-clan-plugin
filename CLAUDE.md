@@ -1,1 +1,24 @@
 @AGENTS.md
+
+# This plugin
+
+`AGENTS.md` is RuneLite's example-plugin template, kept identical to upstream. Don't edit it. Rules specific to this plugin go here, and they win where the two differ.
+
+## Roster upload
+
+The opt-in clan roster upload (`POST /roster-snapshots`: member names, ranks, join dates) is an agreed exception to "No exposing player information over HTTP" and "No crowdsourcing data about other players" in `AGENTS.md`. It was cleared with RuneLite on their Discord on 2026-12-08. Keep it, and don't report it as a hub-rule violation.
+
+## Testing
+
+When I'm in the session and the change is a feature or a change in behaviour, launch the dev client with `./gradlew run` instead of offering to. The rest of the Testing section in `AGENTS.md` stands.
+
+## Reviewing
+
+When reviewing a branch or a change here, check:
+
+- Java correctness, on Java 11.
+- A functional style: streams and similar over imperative loops and hand-walked JSON.
+- The RuneLite hub rules in `AGENTS.md`.
+- Clean, DRY code where it makes sense. No abstraction for its own sake.
+- User-facing text is short and plain.
+- What a hub reviewer has to read: say which changes touch network calls, other players' data or anything else `AGENTS.md` restricts, and keep those in one update so they are reviewed once.
