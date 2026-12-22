@@ -34,7 +34,7 @@ public interface SanguineClanConfig extends Config
 
 	@ConfigSection(
 		name = "Clan API",
-		description = "Where your slayer task, the bounties and the clan's records come from",
+		description = "Where your slayer task, the bounties and the clan's data come from",
 		position = 0
 	)
 	String apiSection = "api";
@@ -172,13 +172,27 @@ public interface SanguineClanConfig extends Config
 		keyName = "lookupMenu",
 		name = "Right-click lookup",
 		description = "Adds \"Sanguine lookup\" to player right-click menus in chat and the clan and friends lists."
-			+ " Shows points, slayer tasks, alts and raids with you. Staff also see clan records.",
+			+ " Shows points, slayer tasks, alts and raids with you. Staff also see staff details.",
 		section = memberSection,
 		position = 6
 	)
 	default boolean lookupMenu()
 	{
 		return true;
+	}
+
+	@ConfigItem(
+		keyName = "submitRaids",
+		name = "Submit clan raids",
+		description = "Send raids you finish with only clan members to the clan API, for clan points and PBs."
+			+ " Sends the raid, its times and level, the party's names and, for a PB, a screenshot of the game.",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		section = memberSection,
+		position = 7
+	)
+	default boolean submitRaids()
+	{
+		return false;
 	}
 
 	String COLLAPSED_SECTIONS = "collapsedSections";

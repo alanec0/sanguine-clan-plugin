@@ -4,7 +4,7 @@ import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Value;
 
-/** The clan's records. */
+/** The clan's data. */
 @Value
 @AllArgsConstructor
 public class ClanData

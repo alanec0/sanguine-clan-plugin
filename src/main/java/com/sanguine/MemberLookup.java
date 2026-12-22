@@ -18,11 +18,11 @@ class MemberLookup
 {
 	/** The name as searched. */
 	String query;
-	/** The name as the clan records spell it. */
+	/** The name as the clan spells it. */
 	String name;
 	Standing standing;
 	boolean blacklisted;
-	/** e.g. "Clan member", "Alt of Zezima", "Not in the clan records". */
+	/** e.g. "Clan member", "Alt of Zezima", "Unknown to the clan". */
 	String summary;
 	List<String> details;
 
@@ -64,7 +64,7 @@ class MemberLookup
 			var name = known == null ? query : known.getRsn();
 			var standing = Standing.of(known);
 			var details = Stream.concat(inGameRank(name, roster), blacklistEntry(known)).collect(Collectors.toUnmodifiableList());
-			return new MemberLookup(query, name, standing, blacklisted, known == null ? "Not in the clan records" : standing.getLabel(), details);
+			return new MemberLookup(query, name, standing, blacklisted, known == null ? "Unknown to the clan" : standing.getLabel(), details);
 		}
 
 		var owner = account.getOwner();
@@ -135,7 +135,7 @@ class MemberLookup
 		return alts.isEmpty() ? Stream.empty() : Stream.of((account.isAlt() ? "Other alts: " : "Alts: ") + alts);
 	}
 
-	/** @param known null for a name the clan has no record of */
+	/** @param known null for a name the clan does not know */
 	private static Stream<String> blacklistEntry(ApiKnownName known)
 	{
 		if (known == null || !known.isBlacklisted())

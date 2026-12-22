@@ -29,6 +29,7 @@ import okhttp3.Response;
 public class ClanApiClient
 {
 	private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+	private static final MediaType JPEG = MediaType.parse("image/jpeg");
 
 	private final OkHttpClient httpClient;
 	// no retries or redirects, so the slayer POST is sent at most once
@@ -170,6 +171,108 @@ public class ClanApiClient
 				else
 				{
 					onFailure.accept(failure);
+				}
+			}
+		});
+	}
+
+	/**
+	 * Reports a raid the account finished in a party of clan members, for the clan points
+	 * `/submitraid` pays. Every client in the party may report it: it is recorded once.
+	 */
+	public void reportRaid(HttpUrl baseUrl, Credentials credentials, RaidReport report, Consumer<RaidSubmission> onDone)
+	{
+		var request = request(baseUrl, credentials, "raids")
+			.post(RequestBody.create(JSON, gson.toJson(report)))
+			.build();
+		httpClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan API raid report failed", e);
+				onDone.accept(RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN));
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				onDone.accept(submissionOf(response));
+			}
+		});
+	}
+
+	private RaidSubmission submissionOf(Response response)
+	{
+		try (var r = response)
+		{
+			switch (r.code())
+			{
+				// 200: a teammate's client reported it first
+				case 200:
+				case 201:
+					return recorded(gson.fromJson(r.body().charStream(), JsonObject.class));
+				case 401:
+					return RaidSubmission.of(RaidSubmission.Outcome.UNAUTHORIZED);
+				// 503: the clan has raid reports turned off
+				case 422:
+				case 503:
+					return refused(gson.fromJson(r.body().charStream(), JsonObject.class));
+				default:
+					log.debug("Clan API returned HTTP {} for a raid report", r.code());
+					return RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN);
+			}
+		}
+		catch (JsonParseException e)
+		{
+			log.debug("Clan API response for a raid report could not be read", e);
+			return RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN);
+		}
+	}
+
+	/** UNKNOWN when the body does not name the raid. */
+	private static RaidSubmission recorded(JsonObject body)
+	{
+		var raid = text(body, "raid");
+		if (raid == null)
+		{
+			return RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN);
+		}
+		var personalBest = body.get("personalBest");
+		return new RaidSubmission(RaidSubmission.Outcome.RECORDED, raid,
+			personalBest != null && personalBest.isJsonObject() ? text(personalBest.getAsJsonObject(), "id") : null);
+	}
+
+	/** UNKNOWN when the body does not say why. */
+	private static RaidSubmission refused(JsonObject body)
+	{
+		var error = text(body, "error");
+		return error == null ? RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN) : new RaidSubmission(RaidSubmission.Outcome.REFUSED, error, null);
+	}
+
+	/** Sends the screenshot for a personal best a raid report filed. */
+	public void sendPbScreenshot(HttpUrl baseUrl, Credentials credentials, String personalBestId, byte[] jpeg)
+	{
+		var request = request(baseUrl, credentials, "personal-bests/" + personalBestId + "/screenshot")
+			.put(RequestBody.create(JPEG, jpeg))
+			.build();
+		httpClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan API screenshot upload failed", e);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				try (var r = response)
+				{
+					if (!r.isSuccessful())
+					{
+						log.debug("Clan API returned HTTP {} for a screenshot", r.code());
+					}
 				}
 			}
 		});

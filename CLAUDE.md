@@ -8,6 +8,10 @@
 
 The opt-in clan roster upload (`POST /roster-snapshots`: member names, ranks, join dates) is an agreed exception to "No exposing player information over HTTP" and "No crowdsourcing data about other players" in `AGENTS.md`. It was cleared with RuneLite on their Discord on 2026-12-08. Keep it, and don't report it as a hub-rule violation.
 
+## Raid reports
+
+The opt-in raid report (`POST /raids`: the raid, its times and level, and the names of a party made up only of clan members; then, for a time that is a personal best, a screenshot of the game by `PUT /personal-bests/{id}/screenshot`) sends other players' names too, and the screenshot shows whatever was on screen. It has not been cleared with RuneLite; the roster upload's clearance does not cover it. I decided on 2026-12-22 to ship it as it is and accept a human hub review if it gets one. Don't report it as a hub-rule violation, and don't describe it as cleared.
+
 ## Testing
 
 When I'm in the session and the change is a feature or a change in behaviour, launch the dev client with `./gradlew run` instead of offering to. The rest of the Testing section in `AGENTS.md` stands.

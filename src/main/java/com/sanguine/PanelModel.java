@@ -33,7 +33,7 @@ class PanelModel
 	@Builder.Default
 	Set<String> collapsed = Set.of();
 
-	/** Whether the clan's records were downloaded. Without them the fields below are not shown. */
+	/** Whether the clan's data was downloaded. Without it the fields below are not shown. */
 	boolean staff;
 	/** How the roster upload stands; null when there is nothing to say. */
 	String uploadLine;

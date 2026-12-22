@@ -18,6 +18,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
+import static org.junit.Assert.assertArrayEquals;
 
 /** Runs the client against a web server on this machine. */
 public class ClanApiClientTest
@@ -825,6 +826,97 @@ public class ClanApiClientTest
 
 		server.enqueue(new MockResponse().setResponseCode(400).setBody("{\"error\":\"Invalid request\"}"));
 		assertEquals(SyncFailure.SERVER_ERROR, upload());
+	}
+
+	private RaidSubmission report() throws Exception
+	{
+		var result = new CompletableFuture<RaidSubmission>();
+		client.reportRaid(server.url("/"), CREDENTIALS, new RaidReport("Theatre of Blood: Hard Mode", Arrays.asList("Main One", "Team Mate"), "17:00.20", "24:40.20", null), result::complete);
+		return result.get(10, TimeUnit.SECONDS);
+	}
+
+	@Test
+	public void aRaidIsReportedAsOneAuthenticatedJsonPost() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(201).setBody("{\"raid\":\"Theatre Of Blood (HM)\"}"));
+
+		assertEquals(new RaidSubmission(RaidSubmission.Outcome.RECORDED, "Theatre Of Blood (HM)", null), report());
+
+		var request = server.takeRequest();
+		assertEquals("POST", request.getMethod());
+		assertEquals("/raids", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertEquals("Main One", request.getHeader("X-Account-Name"));
+		// a raid with no level sends none
+		assertEquals("{\"raid\":\"Theatre of Blood: Hard Mode\",\"participants\":[\"Main One\",\"Team Mate\"],"
+			+ "\"challengeTime\":\"17:00.20\",\"overallTime\":\"24:40.20\"}", request.getBody().readUtf8());
+	}
+
+	@Test
+	public void aRaidReportSaysWhichPersonalBestItFiled() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(201).setBody("{\"raid\":\"Theatre Of Blood (HM)\",\"personalBest\":{\"id\":\"pb-1\"}}"));
+		server.enqueue(new MockResponse().setResponseCode(201).setBody("{\"raid\":\"Theatre Of Blood (HM)\",\"personalBest\":null}"));
+
+		assertEquals("pb-1", report().getPersonalBestId());
+		assertNull(report().getPersonalBestId());
+	}
+
+	@Test
+	public void aScreenshotIsSentAsOneAuthenticatedJpegPut() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(204));
+		var jpeg = new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff, 1, 2};
+
+		client.sendPbScreenshot(server.url("/"), CREDENTIALS, "pb-1", jpeg);
+
+		var request = server.takeRequest(10, TimeUnit.SECONDS);
+		assertEquals("PUT", request.getMethod());
+		assertEquals("/personal-bests/pb-1/screenshot", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertEquals("Main One", request.getHeader("X-Account-Name"));
+		assertEquals("image/jpeg", request.getHeader("Content-Type"));
+		assertArrayEquals(jpeg, request.getBody().readByteArray());
+	}
+
+	@Test
+	public void aRaidATeammatesClientReportedFirstCountsAsSubmitted() throws Exception
+	{
+		server.enqueue(json("{\"raid\":\"Theatre Of Blood (HM)\"}"));
+
+		assertEquals(RaidSubmission.Outcome.RECORDED, report().getOutcome());
+	}
+
+	@Test
+	public void aRaidReportThatIsRefusedOrGetsNoReadableAnswerSaysSo() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(422).setBody("{\"error\":\"You were not in that party\",\"reason\":\"NOT_IN_PARTY\"}"));
+		assertEquals(new RaidSubmission(RaidSubmission.Outcome.REFUSED, "You were not in that party", null), report());
+
+		server.enqueue(new MockResponse().setResponseCode(401));
+		assertEquals(RaidSubmission.Outcome.UNAUTHORIZED, report().getOutcome());
+
+		server.enqueue(new MockResponse().setResponseCode(500));
+		assertEquals(RaidSubmission.Outcome.UNKNOWN, report().getOutcome());
+
+		server.enqueue(json("not json"));
+		assertEquals(RaidSubmission.Outcome.UNKNOWN, report().getOutcome());
+
+		server.enqueue(json("{}"));
+		assertEquals(RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN), report());
+	}
+
+	@Test
+	public void aRaidReportWhileReportsAreOffShowsTheApisMessage() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(503).setBody("{\"error\":\"Raid reporting is off. Use /submitraid in Discord\"}"));
+		assertEquals(new RaidSubmission(RaidSubmission.Outcome.REFUSED, "Raid reporting is off. Use /submitraid in Discord", null), report());
+
+		// a 503 that is not the API's own, with no message to pass on
+		server.enqueue(new MockResponse().setResponseCode(503));
+		assertEquals(RaidSubmission.Outcome.UNKNOWN, report().getOutcome());
+		server.enqueue(new MockResponse().setResponseCode(503).setBody("<html>Service Unavailable</html>"));
+		assertEquals(RaidSubmission.Outcome.UNKNOWN, report().getOutcome());
 	}
 
 	@Test

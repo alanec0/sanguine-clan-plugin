@@ -12,6 +12,8 @@ import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.ClanData;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.RaidReport;
+import com.sanguine.api.RaidSubmission;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
 import com.sanguine.api.SyncFailure;
@@ -19,6 +21,7 @@ import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.TaskRoll;
 import java.awt.Container;
 import java.awt.event.MouseEvent;
+import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.time.Clock;
 import java.time.Duration;
@@ -30,11 +33,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Menu;
@@ -47,6 +52,7 @@ import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -54,6 +60,9 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -61,6 +70,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
 import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
@@ -114,6 +124,8 @@ public class PluginBehaviourTest
 	private final SanguineClanConfig config = mock(SanguineClanConfig.class);
 	private final ClanApiClient apiClient = mock(ClanApiClient.class);
 	private final Clock clock = mock(Clock.class);
+	private final DrawManager drawManager = mock(DrawManager.class);
+	private final ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
 
 	private Instant now = NOW;
 	private int downloads;
@@ -127,6 +139,9 @@ public class PluginBehaviourTest
 	private final List<RosterUpload> uploads = new ArrayList<>();
 	private Runnable onUploaded;
 	private Consumer<SyncFailure> onUploadFailed;
+	private final List<RaidReport> raidReports = new ArrayList<>();
+	private Consumer<RaidSubmission> onRaidAnswered;
+	private Consumer<Image> onNextFrame;
 
 	private final Player account = mock(Player.class);
 
@@ -175,6 +190,22 @@ public class PluginBehaviourTest
 			onUploadFailed = call.getArgument(4);
 			return null;
 		}).when(apiClient).uploadRoster(any(), any(), any(), any(), any());
+		doAnswer(call ->
+		{
+			raidReports.add(call.getArgument(2));
+			onRaidAnswered = call.getArgument(3);
+			return null;
+		}).when(apiClient).reportRaid(any(), any(), any(), any());
+		doAnswer(call ->
+		{
+			onNextFrame = call.getArgument(0);
+			return null;
+		}).when(drawManager).requestNextFrameListener(any());
+		doAnswer(call ->
+		{
+			call.<Runnable>getArgument(0).run();
+			return null;
+		}).when(executor).execute(any());
 
 		when(clock.instant()).thenAnswer(call -> now);
 		when(clock.getZone()).thenReturn(ZoneOffset.UTC);
@@ -203,6 +234,8 @@ public class PluginBehaviourTest
 				bind(SanguineClanConfig.class).toInstance(config);
 				bind(ClanApiClient.class).toInstance(apiClient);
 				bind(Clock.class).toInstance(clock);
+				bind(DrawManager.class).toInstance(drawManager);
+				bind(ScheduledExecutorService.class).toInstance(executor);
 			}
 		}).getInstance(SanguineClanPlugin.class);
 		plugin.startUp();
@@ -816,6 +849,316 @@ public class PluginBehaviourTest
 
 		assertEquals(1, uploads.size());
 		assertTrue(plugin.buildModel().getUploadLine().startsWith("Roster uploaded "));
+	}
+
+	private void finishRaidWith(List<String> party, String... clanMembers)
+	{
+		finishRaidIn("Sanguine PvM", party, clanMembers);
+	}
+
+	/** Finishes a Theatre of Blood in a party of those names, on an account in a clan of {@code clanMembers}. */
+	private void finishRaidIn(String clanName, List<String> party, String... clanMembers)
+	{
+		clanOf(clanName, clanMembers);
+		for (var place = 0; place < 5; place++)
+		{
+			when(client.getVarcStrValue(VarClientID.TOB_CLIENT_NAME0 + place)).thenReturn(place < party.size() ? party.get(place) : "");
+		}
+		plugin.onChatMessage(raidCompletedMessage(ChatMessageType.GAMEMESSAGE));
+	}
+
+	/** Puts the account in a clan of that name with those members. */
+	private void clanOf(String clanName, String... clanMembers)
+	{
+		var members = Arrays.stream(clanMembers).map(name ->
+		{
+			var member = mock(ClanMember.class);
+			when(member.getName()).thenReturn(name);
+			return member;
+		}).collect(Collectors.toList());
+		when(inClan(clanName).getMembers()).thenReturn(members);
+	}
+
+	/** The game's line for a finished raid, as it arrives: the count is coloured. */
+	private static ChatMessage raidCompletedMessage(ChatMessageType type)
+	{
+		var message = gameMessage("Your completed Theatre of Blood: Hard Mode count is: <col=ff0000>5</col>.");
+		message.setType(type);
+		return message;
+	}
+
+	private static ChatMessage gameMessage(String text)
+	{
+		var message = new ChatMessage();
+		message.setType(ChatMessageType.GAMEMESSAGE);
+		message.setMessage(text);
+		return message;
+	}
+
+	@Test
+	public void aRaidFinishedWithOnlyClanMembersIsReportedWithItsParty()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		finishRaidWith(List.of("Main\u00a0One", "Team Mate"), "Main One", "Team_Mate", "Someone Else");
+
+		assertEquals(List.of(new RaidReport("Theatre of Blood: Hard Mode", List.of("Main One", "Team Mate"), null, null, null)), raidReports);
+		onRaidAnswered.accept(new RaidSubmission(RaidSubmission.Outcome.RECORDED, "Theatre Of Blood (HM)", null));
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Theatre Of Blood (HM)") && message.contains("recorded for clan points"));
+	}
+
+	@Test
+	public void aRaidThatSetAPersonalBestSendsAScreenshotOfTheNextFrame()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		onNextFrame.accept(new BufferedImage(765, 503, BufferedImage.TYPE_INT_ARGB));
+		onRaidAnswered.accept(new RaidSubmission(RaidSubmission.Outcome.RECORDED, "Theatre Of Blood (HM)", "pb-1"));
+
+		var jpeg = ArgumentCaptor.forClass(byte[].class);
+		verify(apiClient).sendPbScreenshot(any(), any(), eq("pb-1"), jpeg.capture());
+		assertEquals(0xff, jpeg.getValue()[0] & 0xff);
+		assertEquals(0xd8, jpeg.getValue()[1] & 0xff);
+	}
+
+	@Test
+	public void theScreenshotIsSentWhenTheAnswerComesBeforeTheFrame()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		onRaidAnswered.accept(new RaidSubmission(RaidSubmission.Outcome.RECORDED, "Theatre Of Blood (HM)", "pb-1"));
+		verify(apiClient, never()).sendPbScreenshot(any(), any(), any(), any());
+		onNextFrame.accept(new BufferedImage(765, 503, BufferedImage.TYPE_INT_ARGB));
+
+		verify(apiClient).sendPbScreenshot(any(), any(), eq("pb-1"), any());
+	}
+
+	@Test
+	public void noScreenshotLeavesTheClientForARaidThatSetNoPersonalBest()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		onNextFrame.accept(new BufferedImage(765, 503, BufferedImage.TYPE_INT_ARGB));
+		onRaidAnswered.accept(new RaidSubmission(RaidSubmission.Outcome.RECORDED, "Theatre Of Blood (HM)", null));
+
+		verify(apiClient, never()).sendPbScreenshot(any(), any(), any(), any());
+	}
+
+	@Test
+	public void splitPrivateMessagesAreHiddenForTheScreenshotOnly()
+	{
+		var privateMessages = mock(Widget.class);
+		when(client.getWidget(InterfaceID.PmChat.CONTAINER)).thenReturn(privateMessages);
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		verify(privateMessages).setHidden(true);
+		verify(privateMessages, never()).setHidden(false);
+
+		onNextFrame.accept(new BufferedImage(765, 503, BufferedImage.TYPE_INT_ARGB));
+		verify(privateMessages).setHidden(false);
+	}
+
+	@Test
+	public void privateMessagesTheGameHasHiddenStayHiddenAfterTheScreenshot()
+	{
+		var privateMessages = mock(Widget.class);
+		when(privateMessages.isHidden()).thenReturn(true);
+		when(client.getWidget(InterfaceID.PmChat.CONTAINER)).thenReturn(privateMessages);
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		onNextFrame.accept(new BufferedImage(765, 503, BufferedImage.TYPE_INT_ARGB));
+
+		verify(privateMessages, never()).setHidden(anyBoolean());
+	}
+
+	@Test
+	public void noScreenshotIsTakenWithoutARaidToReport()
+	{
+		logInWithData();
+
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		when(config.submitRaids()).thenReturn(true);
+		finishRaidWith(List.of("Main One", "Stranger"), "Main One", "Team Mate");
+
+		verify(drawManager, never()).requestNextFrameListener(any());
+	}
+
+	@Test
+	public void aRaidIsReportedWithTheTimesTheGamePrintedJustBeforeIt()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		plugin.onChatMessage(gameMessage("Theatre of Blood completion time: <col=ff0000>17:00.20</col> (new personal best)"));
+		plugin.onChatMessage(gameMessage("Theatre of Blood total completion time: <col=ff0000>24:40.20</col>. Personal best: 20:45.00"));
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		// the first raid's times are not reused for the second
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		assertEquals(Arrays.asList("17:00.20", null), raidReports.stream().map(RaidReport::getChallengeTime).collect(Collectors.toList()));
+		assertEquals(Arrays.asList("24:40.20", null), raidReports.stream().map(RaidReport::getOverallTime).collect(Collectors.toList()));
+	}
+
+	@Test
+	public void aTimeTheGameSendsAsAFriendsChatNotificationIsRead()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		// how Chambers of Xeric says its time
+		var time = gameMessage("<col=ef20ff>Congratulations - your raid is complete!</col><br>Team size: <col=ff0000>3 players</col>"
+			+ " Duration:</col> <col=ff0000>41:10</col> Personal best: </col><col=ff0000>40:03</col>");
+		time.setType(ChatMessageType.FRIENDSCHATNOTIFICATION);
+		plugin.onChatMessage(time);
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		assertEquals("41:10", raidReports.get(0).getOverallTime());
+	}
+
+	@Test
+	public void aTombsOfAmascutRaidIsReportedWithItsLevel()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		when(client.getVarcStrValue(VarClientID.TOA_CLIENT_NAME0)).thenReturn("Main One");
+		when(client.getVarcStrValue(VarClientID.TOA_CLIENT_NAME0 + 1)).thenReturn("Team Mate");
+		when(client.getVarbitValue(VarbitID.TOA_CLIENT_RAID_LEVEL)).thenReturn(385);
+
+		plugin.onChatMessage(gameMessage("Your completed Tombs of Amascut: Expert Mode count is: <col=ff0000>9</col>."));
+
+		assertEquals(List.of(new RaidReport("Tombs of Amascut: Expert Mode", List.of("Main One", "Team Mate"), null, null, 385)), raidReports);
+	}
+
+	@Test
+	public void noRaidIsReportedWithoutATokenOrWithOneTheApiRejected()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		when(config.apiToken()).thenReturn("");
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		when(config.apiToken()).thenReturn("secret-token");
+		onDownloadFailed.accept(SyncFailure.UNAUTHORIZED);
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		assertEquals(0, raidReports.size());
+	}
+
+	@Test
+	public void aTimePrintedLongBeforeARaidEndsIsNotThatRaids()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		plugin.onChatMessage(gameMessage("Theatre of Blood completion time: <col=ff0000>17:00.20</col> (new personal best)"));
+		var printedAt = client.getTickCount();
+		when(client.getTickCount()).thenReturn(printedAt + 11);
+		// a raid that prints only an overall time does not pick up the earlier raid's challenge time
+		plugin.onChatMessage(gameMessage("The Fractured Archive: Total completion time: <col=ef1020>30:25.80</col> (new personal best)"));
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		when(client.getTickCount()).thenReturn(printedAt + 22);
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		assertEquals(Arrays.asList(null, null), raidReports.stream().map(RaidReport::getChallengeTime).collect(Collectors.toList()));
+		assertEquals(Arrays.asList("30:25.80", null), raidReports.stream().map(RaidReport::getOverallTime).collect(Collectors.toList()));
+	}
+
+	@Test
+	public void aRaidIsNotReportedAloneWithAnOutsiderOrFromAnotherClan()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+
+		finishRaidWith(List.of("Main One"), "Main One", "Team Mate");
+		finishRaidWith(List.of("Main One", "Team Mate", "Outsider"), "Main One", "Team Mate");
+		finishRaidIn("Some Other Clan", List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		// a party the account is not in is one the client still holds from an earlier raid
+		finishRaidWith(List.of("Team Mate", "Third Wheel"), "Main One", "Team Mate", "Third Wheel");
+
+		assertTrue(raidReports.isEmpty());
+		assertEquals(List.of(), chatMessages());
+	}
+
+	@Test
+	public void aPlayerTypingTheGamesLineReportsNothing()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		plugin.onChatMessage(raidCompletedMessage(ChatMessageType.PUBLICCHAT));
+
+		assertEquals(1, raidReports.size());
+	}
+
+	@Test
+	public void anUnauthorizedRaidReportTriggersADownload()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		onRaidAnswered.accept(RaidSubmission.of(RaidSubmission.Outcome.UNAUTHORIZED));
+		after(Duration.ofMinutes(1));
+
+		assertEquals(2, downloads);
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("raid may not have been recorded"));
+	}
+
+	@Test
+	public void anAnswerForATokenSinceChangedIsNotToldInChat()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		changeSetting("apiToken");
+		onRaidAnswered.accept(new RaidSubmission(RaidSubmission.Outcome.RECORDED, "Theatre Of Blood (HM)", null));
+
+		assertEquals(List.of(), chatMessages());
+	}
+
+	@Test
+	public void withTheSettingOffAClanRaidOnlyShowsTheHintOnce()
+	{
+		logInWithData();
+
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		assertTrue(raidReports.isEmpty());
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Submit clan raids"));
+	}
+
+	@Test
+	public void aRefusedOrUnansweredRaidReportIsToldInChat()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		onRaidAnswered.accept(new RaidSubmission(RaidSubmission.Outcome.REFUSED, "A group raid needs at least two clan members", null));
+		onRaidAnswered.accept(RaidSubmission.of(RaidSubmission.Outcome.UNKNOWN));
+
+		var messages = chatMessages();
+		assertEquals(2, messages.size());
+		assertTrue(messages.get(0), messages.get(0).contains("raid not recorded") && messages.get(0).contains("A group raid needs at least two clan members."));
+		assertTrue(messages.get(1), messages.get(1).contains("raid may not have been recorded") && messages.get(1).contains("/submitraid"));
 	}
 
 	@Test
@@ -1789,7 +2132,7 @@ public class PluginBehaviourTest
 		var sage = new ClanTitle(7, "Sage");
 		var icon = new BufferedImage(13, 13, BufferedImage.TYPE_INT_ARGB);
 		var altIcon = new BufferedImage(13, 13, BufferedImage.TYPE_INT_ARGB);
-		// as the game spells names, which is not always as the clan's records do
+		// as the game spells names, which is not always as the clan does
 		var listed = Arrays.asList(clanMember("Main\u00a0One", 40), clanMember("Alt One", 20));
 		when(clan.getMembers()).thenReturn(listed);
 		when(clan.titleForRank(new ClanRank(40))).thenReturn(legend);

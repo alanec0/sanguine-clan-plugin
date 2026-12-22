@@ -4,7 +4,7 @@ import com.sanguine.api.ApiKnownName;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
-/** What the clan's records say an in-game name is. */
+/** What the clan knows an in-game name as. */
 @Getter
 @RequiredArgsConstructor
 enum Standing
@@ -20,7 +20,7 @@ enum Standing
 
 	private final String label;
 
-	/** @param known the clan's record of a name, or null when it has none */
+	/** @param known what the clan knows of a name, or null when it knows nothing */
 	static Standing of(ApiKnownName known)
 	{
 		if (known == null)

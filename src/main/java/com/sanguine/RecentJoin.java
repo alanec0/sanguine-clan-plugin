@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.Value;
 
-/** An account that joined the in-game clan in the last few days, with what the clan's records say it is. */
+/** An account that joined the in-game clan in the last few days, with what the clan knows it as. */
 @Value
 class RecentJoin
 {

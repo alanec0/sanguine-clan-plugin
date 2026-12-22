@@ -3,9 +3,10 @@
 RuneLite plugin for members of the Sanguine clan. It puts your points and rank, your
 Sanguine Slayer task and the clan's open bounties in a side panel. You can also get a new
 slayer task from it and look up other clan members by name. Clan staff get extra tools for
-checking the in-game clan against the clan's records.
+checking the in-game clan against the clan's data.
 
-It doesn't do anything in game for you. It only shows clan info.
+It doesn't do anything in game for you. It shows clan info, and if you turn it on, sends
+the clan the raids you finish with clanmates.
 
 ![The Sanguine Clan side panel](images/panel.png)
 
@@ -39,8 +40,13 @@ you're on the mod team.
   Click one to open it in Discord.
 - **History tab:** your last five point changes (how many points or clan points, when, and
   what each was for), the top ten on this month's points board with your own place on it,
-  and who you've raided with (from `/submitraid` in #team-raid-submissions, a click away):
-  their current name, raids together, and the last raid and date.
+  and who you've raided with (from the clan's recorded raids; #team-raid-submissions is
+  a click away): their current name, raids together, and the last raid and date.
+- **Clan raids:** with **Submit clan raids** on, a raid you finish in a party of only clan
+  members (Chambers of Xeric, Theatre of Blood, Tombs of Amascut or the Fractured Archive,
+  two or more of you) earns the same clan points as `/submitraid`, automatically. If the
+  raid's time is a personal best for any of you, that goes on the clan's PB board too, with
+  a screenshot. One of you having it on is enough.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
   points, slayer tasks, alts and raids with you.
@@ -50,7 +56,7 @@ you're on the mod team.
   when there are new announcements, including ones posted while you were logged out. Only
   you see them.
 
-Infoboxes and chat messages can each be turned off in the settings. Click the header of a
+Infoboxes and those chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, the staff roster lists and so on) to hide it; click again to bring it
 back. The plugin remembers which ones you've hidden.
 
@@ -88,12 +94,12 @@ how many things on it need doing.
 
 - **Roster age:** how old the newest roster the clan API holds is, whoever uploaded it.
   The API acts on none older than a week.
-- **Probable name changes:** an unrecorded account that's very likely a recorded one under
+- **Probable name changes:** an unknown account that's very likely a known one under
   a new name. **Copy** gives the `/renamealt` command for an alt, and the new name for a
-  main, whose record is their Discord nickname.
+  main, whose name is their Discord nickname.
 - **Left the clan, still verified:** verified members whose main used to be in the in-game
   clan and is gone.
-- **In the clan, unrecorded:** accounts in the in-game clan that match no verified member
+- **In the clan, unknown:** accounts in the in-game clan that match no verified member
   or registered alt.
 - **Verified, not in the clan:** verified Discord members whose main isn't in the in-game
   clan.
@@ -116,8 +122,8 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
   It runs when you log in and then every 10 minutes. You can change the interval, but it
   never syncs more than once a minute, Refresh button included.
 - For staff a sync is three more GETs: `/known-names`, `/approvals` and `/roster-check`.
-- Every request has your token and the name of the account you're logged in to. Nothing
-  else about you or your game is sent.
+- Every request has your token and the name of the account you're logged in to. Apart
+  from the two opt-in uploads below, nothing else about you or your game is sent.
 - If a sync fails it backs off: 1 minute, then 2, 4 and so on, up to the refresh interval.
   If your token is rejected it stops syncing until you change the token or log in to
   another account.
@@ -138,14 +144,37 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 
 Staff only, off by default, with its own switch. When it's on, the plugin sends the in-game
 clan member list (each account's name, rank and join date, plus the clan's name) to
-`POST /roster-snapshots`. It's the only thing the plugin ever uploads, and the Discord bot
-uses it for its nightly roster report.
+`POST /roster-snapshots`. The Discord bot uses it for its nightly roster report.
 
 - It only uploads while you're on an account in Sanguine PvM, so an account in another
   clan never uploads that clan.
 - It uploads once after login and again only when the list changes, at most once every 10
   minutes. A failed upload is retried after 10 minutes.
 - Nothing about players who aren't in the clan is sent.
+
+### Raid submissions
+
+Off by default, with its own switch (**Submit clan raids**). When it's on and the game
+says you completed a raid, the plugin reads the raid's party from the client. If the party
+is two or more and every name in it is on your clan's member list, it sends one
+`POST /raids` with the raid's name, the party's names, the completion times the game
+printed and, for Tombs of Amascut, the raid level. The clan records it and pays its clan points
+like an approved `/submitraid`, files the time as a personal best for each member whose
+best it is, and announces both in Discord.
+
+When the clan API answers that the time is a personal best, the plugin sends one more
+request, `PUT /personal-bests/{id}/screenshot`: a JPEG of the game as it looked when the
+raid ended, which goes on the PB's post in Discord. It shows what was on your screen, the
+chat box included. Split private messages (the game's "Split friends private chat"
+setting) are hidden from it; private messages shown inside the chat box are not. No
+screenshot is sent for a raid that set no personal best.
+
+- It only sends while you're on an account in Sanguine PvM.
+- A party with anyone outside the clan is never sent, and neither is a screenshot of it.
+  Entry modes earn nothing and aren't sent either.
+- Everyone in the party with the switch on sends the same raid. It is recorded once.
+- When a raid is sent, chat says whether it was recorded.
+- With the switch off, chat mentions it once per session when you finish a clan-only raid.
 
 ## Settings
 
@@ -160,6 +189,7 @@ uses it for its nightly roster report.
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |
+| Submit clan raids | off | See "Raid submissions" |
 
 Staff settings are in the Moderation section, which is closed by default and does nothing
 without staff access.
