@@ -554,7 +554,7 @@ class SanguineClanPanel extends PluginPanel
 		if (report.isUnchecked())
 		{
 			roster.add(header("Roster check"));
-			roster.add(wrapped("Couldn't load. Name changes and leavers may show as unrecorded or not in the clan.",
+			roster.add(wrapped("Couldn't load. Name changes and leavers may show as unknown or not in the clan.",
 				ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
 		}
 
@@ -575,7 +575,7 @@ class SanguineClanPanel extends PluginPanel
 			report.getLeftClan().forEach(name -> roster.add(row(name, null, "Was in the in-game clan before", ColorScheme.BRAND_ORANGE)));
 		}
 
-		if (open(roster, "Unrecorded", header("In the clan, unrecorded", report.getUnknownInClan().size()), collapsed))
+		if (open(roster, "Unknown", header("In the clan, unknown", report.getUnknownInClan().size()), collapsed))
 		{
 			report.getUnknownInClan().forEach(name -> roster.add(row(name, null, "No verified member has this name", ColorScheme.BRAND_ORANGE)));
 		}

@@ -6,12 +6,15 @@ import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.RaidReport;
+import com.sanguine.api.RaidSubmission;
 import com.sanguine.api.RosterMember;
 import com.sanguine.api.RosterUpload;
 import com.sanguine.api.SkipPurchase;
 import com.sanguine.api.SyncFailure;
 import com.sanguine.api.TaskRoll;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +33,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -45,6 +51,7 @@ import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.clan.ClanRank;
 import net.runelite.api.clan.ClanTitle;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
@@ -67,6 +74,7 @@ import net.runelite.client.game.SpriteManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.infobox.InfoBoxManager;
 import net.runelite.client.util.ImageUtil;
@@ -75,7 +83,7 @@ import okhttp3.HttpUrl;
 
 /**
  * A side panel with a clan member's standing, slayer task, bounties, raid partners and events, and for staff a
- * comparison of the in-game clan with the clan's records. It talks only to the clan API and
+ * comparison of the in-game clan with the clan's data. It talks only to the clan API and
  * never acts in the game.
  */
 @Slf4j
@@ -94,6 +102,8 @@ public class SanguineClanPlugin extends Plugin
 	private static final Duration NEW_EVENT = Duration.ofDays(1);
 	// rank edits made in game raise no event, so everything is rechecked once a minute
 	private static final int RECHECK_TICKS = 100;
+	// a raid's time is printed at most this many ticks before its completion line
+	private static final int RAID_TIME_TICKS = 10;
 	// the characters an HTTP header value may contain
 	private static final Pattern SENDABLE_TOKEN = Pattern.compile("[\\x21-\\x7e]+");
 	/** e.g. "9:55 AM EST". */
@@ -128,6 +138,12 @@ public class SanguineClanPlugin extends Plugin
 
 	@Inject
 	private Clock clock;
+
+	@Inject
+	private DrawManager drawManager;
+
+	@Inject
+	private ScheduledExecutorService executor;
 
 	private SanguineClanPanel panel;
 	private NavigationButton navigationButton;
@@ -173,6 +189,13 @@ public class SanguineClanPlugin extends Plugin
 	private Instant lastUploaded;
 	private boolean uploadFailed;
 	private boolean uploadInFlight;
+
+	// whether the Submit clan raids hint has been shown this session
+	private boolean raidSettingHinted;
+	// the last raid times printed, and when
+	private String raidChallengeTime;
+	private String raidOverallTime;
+	private int raidTimeTick;
 
 	private String lookupQuery;
 	private final Set<String> announcedGuests = new HashSet<>();
@@ -234,6 +257,9 @@ public class SanguineClanPlugin extends Plugin
 			announcedBounties.clear();
 			announcedEvents.clear();
 			announcedApprovals.clear();
+			raidSettingHinted = false;
+			raidChallengeTime = null;
+			raidOverallTime = null;
 			showInfoBoxes(null);
 		});
 	}
@@ -257,6 +283,8 @@ public class SanguineClanPlugin extends Plugin
 		else if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			announcedGuests.clear();
+			raidChallengeTime = null;
+			raidOverallTime = null;
 			// the next login uploads the roster again, changed or not, so the API knows it is current
 			uploadedRoster = null;
 			compareRoster();
@@ -332,6 +360,145 @@ public class SanguineClanPlugin extends Plugin
 		if (event.getClanChannel() == client.getClanChannel())
 		{
 			clientThread.invokeLater(this::publish);
+		}
+	}
+
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		// Chambers says its time as a friends chat notification
+		if (event.getType() == ChatMessageType.GAMEMESSAGE || event.getType() == ChatMessageType.SPAM
+			|| event.getType() == ChatMessageType.FRIENDSCHATNOTIFICATION)
+		{
+			var message = Text.removeTags(event.getMessage());
+			var challengeTime = Raid.challengeTimeIn(message);
+			var overallTime = Raid.overallTimeIn(message);
+			if (challengeTime.isPresent() || overallTime.isPresent())
+			{
+				forgetStaleRaidTimes();
+				raidChallengeTime = challengeTime.orElse(raidChallengeTime);
+				raidOverallTime = overallTime.orElse(raidOverallTime);
+				raidTimeTick = client.getTickCount();
+			}
+			Raid.completedIn(message).ifPresent(this::raidCompleted);
+		}
+	}
+
+	/** Reports a finished raid if the party is two or more and all in the in-game clan. Otherwise nothing is sent. */
+	private void raidCompleted(Raid.Completion completed)
+	{
+		forgetStaleRaidTimes();
+		var challengeTime = raidChallengeTime;
+		var overallTime = raidOverallTime;
+		raidChallengeTime = null;
+		raidOverallTime = null;
+		var credentials = credentials();
+		var clan = client.getClanSettings();
+		if (credentials == null || clan == null || inAnotherClan()
+			|| settingsProblem() != null || lastFailure == SyncFailure.UNAUTHORIZED)
+		{
+			return;
+		}
+		var clanNames = clan.getMembers().stream()
+			.map(member -> Names.normalize(member.getName()))
+			.collect(Collectors.toUnmodifiableSet());
+		var party = completed.getRaid().party(client);
+		var raiders = party.stream().map(Names::normalize).collect(Collectors.toUnmodifiableSet());
+		// a party without the account itself is one left over from an earlier raid
+		if (raiders.size() < 2 || !raiders.contains(Names.normalize(credentials.getAccountName())) || !clanNames.containsAll(raiders))
+		{
+			return;
+		}
+		if (!config.submitRaids())
+		{
+			if (!raidSettingHinted)
+			{
+				raidSettingHinted = true;
+				say("Sanguine: turn on ", "Submit clan raids", " in the plugin settings to earn clan points for raids like this.");
+			}
+			return;
+		}
+		var sent = generation;
+		var url = apiUrl();
+		var screenshot = screenshot();
+		apiClient.reportRaid(url, credentials, new RaidReport(completed.getName(), party, challengeTime, overallTime, completed.getRaid().level(client)),
+			submission -> clientThread.invoke(() -> raidReported(sent, submission,
+				personalBestId -> screenshot.thenAccept(jpeg -> apiClient.sendPbScreenshot(url, credentials, personalBestId, jpeg)))));
+	}
+
+	/** The next frame as a JPEG, without the split private messages. It is sent only for a personal best. */
+	private CompletableFuture<byte[]> screenshot()
+	{
+		var jpeg = new CompletableFuture<byte[]>();
+		var privateMessages = client.getWidget(InterfaceID.PmChat.CONTAINER);
+		var hidden = privateMessages != null && !privateMessages.isHidden();
+		if (hidden)
+		{
+			privateMessages.setHidden(true);
+		}
+		drawManager.requestNextFrameListener(frame ->
+		{
+			if (hidden)
+			{
+				clientThread.invokeLater(() ->
+				{
+					var shown = client.getWidget(InterfaceID.PmChat.CONTAINER);
+					if (shown != null)
+					{
+						shown.setHidden(false);
+					}
+				});
+			}
+			executor.execute(() ->
+			{
+				try
+				{
+					jpeg.complete(Screenshot.jpeg(frame));
+				}
+				catch (IOException | RuntimeException e)
+				{
+					log.debug("Screenshot could not be made", e);
+					jpeg.completeExceptionally(e);
+				}
+			});
+		});
+		return jpeg;
+	}
+
+	/** Drops times left over from an earlier raid. */
+	private void forgetStaleRaidTimes()
+	{
+		if (client.getTickCount() - raidTimeTick > RAID_TIME_TICKS)
+		{
+			raidChallengeTime = null;
+			raidOverallTime = null;
+		}
+	}
+
+	private void raidReported(int sent, RaidSubmission submission, Consumer<String> sendScreenshot)
+	{
+		if (sent != generation)
+		{
+			return;
+		}
+		switch (submission.getOutcome())
+		{
+			case RECORDED:
+				say("Sanguine: ", submission.getDetail(), " recorded for clan points.");
+				if (submission.getPersonalBestId() != null)
+				{
+					sendScreenshot.accept(submission.getPersonalBestId());
+				}
+				break;
+			case REFUSED:
+				say("Sanguine: ", "raid not recorded", ". " + submission.getDetail() + ".");
+				break;
+			case UNAUTHORIZED:
+				// the token's access has changed, so the next download decides what it may do
+				syncWanted = true;
+				// fall through
+			default:
+				say("Sanguine: ", "raid may not have been recorded", ". If no teammate's plugin sent it, use /submitraid in Discord.");
 		}
 	}
 
@@ -471,7 +638,7 @@ public class SanguineClanPlugin extends Plugin
 			purchaseShown = false;
 			memberData = data.keeping(memberData);
 			directory = new ClanDirectory(memberData.getRecords());
-			log.debug("Clan data downloaded, {} the staff records", isStaff() ? "with" : "without");
+			log.debug("Clan data downloaded, {} the staff data", isStaff() ? "with" : "without");
 			compareRoster();
 			announceBounties();
 			announceEvents();
@@ -1113,7 +1280,7 @@ public class SanguineClanPlugin extends Plugin
 	}
 
 	/**
-	 * Reads the in-game member list and compares it with the records. Runs with refresh(), after
+	 * Reads the in-game member list and compares it with the clan's data. Runs with refresh(), after
 	 * a download and when the clan loads, not each time someone joins or leaves the clan chat.
 	 */
 	private void compareRoster()

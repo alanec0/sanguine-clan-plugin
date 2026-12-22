@@ -166,7 +166,7 @@ final class Fixtures
 		return new ApiRank(null, pointsRank, nextRank == null ? null : new ApiRank.Above(nextRank, pointsNeeded, 0.5));
 	}
 
-	/** What a member who is not staff downloads: of the records, the members only and no rank they are due. */
+	/** What a member who is not staff downloads: of the clan's data, the members only and no rank they are due. */
 	static MemberData memberDownload(ApiSlayer slayer, ApiBounty... bounties)
 	{
 		var own = with(member("Main One", null, "Alt_One"), "discordId", "1");

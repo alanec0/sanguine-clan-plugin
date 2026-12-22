@@ -3,7 +3,7 @@ package com.sanguine.api;
 import java.util.List;
 import lombok.Value;
 
-/** Who the member has raided with in approved /submitraid raids, from GET /members/{id}/raids. */
+/** Who the member has raided with in the clan's saved group raids, from GET /members/{id}/raids. */
 @Value
 public class ApiRaids
 {

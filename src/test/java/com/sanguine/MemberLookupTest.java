@@ -55,7 +55,7 @@ public class MemberLookupTest
 	public void theRankTheGameListsAnAccountUnderComesFirst()
 	{
 		assertEquals("Rank: Legend", MemberLookup.profile("Active Alt", Fixtures.datedDirectory(), "Legend", null).getDetails().get(0));
-		// nothing the clan's records do not know is said of anyone else
+		// nothing the clan does not know is said of anyone else
 		assertTrue(MemberLookup.profile("Who Dis", Fixtures.datedDirectory(), "Legend", null).getDetails().isEmpty());
 	}
 
@@ -66,7 +66,7 @@ public class MemberLookupTest
 		assertEquals("Alt of Active Main", alt.getSummary());
 		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12", "Other alts: Second Alt"), alt.getDetails());
 
-		// nothing of what the records hold on a member or on anyone else
+		// nothing of what the clan holds on a member or on anyone else
 		var owing = MemberLookup.profile("Quiet Main", Fixtures.datedDirectory(), null, null);
 		assertFalse(owing.isBlacklisted());
 		assertEquals(Arrays.asList("Drop points: 250, clan points: 40", "Slayer tasks: 12"), owing.getDetails());
@@ -121,7 +121,7 @@ public class MemberLookupTest
 		var stranger = MemberLookup.find("Who Dis", Fixtures.datedDirectory(), null, null, TODAY);
 
 		assertEquals(Standing.UNKNOWN, stranger.getStanding());
-		assertEquals("Not in the clan records", stranger.getSummary());
+		assertEquals("Unknown to the clan", stranger.getSummary());
 		assertTrue(stranger.getDetails().isEmpty());
 	}
 

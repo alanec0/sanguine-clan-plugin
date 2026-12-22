@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Value;
 
-/** The in-game clan member list compared with the clan's records. */
+/** The in-game clan member list compared with the clan's data. */
 @Value
 class RosterReport
 {
@@ -57,11 +57,11 @@ class RosterReport
 	/** Accounts whose in-game rank is not the one their points earn. */
 	List<RankMismatch> rankMismatches;
 	List<Blacklisted> blacklistedInClan;
-	/** Unrecorded accounts in the clan that are probably a recorded one under a new name. */
+	/** Unknown accounts in the clan that are probably a known one under a new name. */
 	List<NameChange> nameChanges;
 	/** Verified members whose main was in the in-game clan before and is gone now. */
 	List<String> leftClan;
-	/** Accounts in the in-game clan that no record explains. */
+	/** Accounts in the in-game clan that the clan does not know. */
 	List<String> unknownInClan;
 	/** Verified members whose main is not in the in-game clan and is in neither list above. */
 	List<String> missingFromClan;
@@ -89,7 +89,7 @@ class RosterReport
 
 		var inClan = names(roster.stream().map(RosterMember::getRsn));
 		// an applicant who has been invited but not verified yet is expected in the clan
-		var unrecorded = roster.stream()
+		var unmatched = roster.stream()
 			.map(RosterMember::getRsn)
 			.filter(name -> directory.account(name) == null && Standing.of(directory.known(name)) != Standing.APPLICANT)
 			.collect(Collectors.toUnmodifiableList());
@@ -100,9 +100,9 @@ class RosterReport
 
 		// The API checked the roster it was last sent, which may be older than this one, so
 		// only what still shows here is taken from it.
-		var unrecordedNames = names(unrecorded.stream());
+		var unmatchedNames = names(unmatched.stream());
 		var nameChanges = directory.getNameChanges().stream()
-			.filter(change -> !inClan.contains(Names.normalize(change.getOldRsn())) && unrecordedNames.contains(Names.normalize(change.getNewRsn())))
+			.filter(change -> !inClan.contains(Names.normalize(change.getOldRsn())) && unmatchedNames.contains(Names.normalize(change.getNewRsn())))
 			.map(change -> new NameChange(change.getOldRsn(), change.getNewRsn(), change.isAlt(), change.getDiscordId()))
 			.sorted(Comparator.comparing(NameChange::getNewName, String.CASE_INSENSITIVE_ORDER))
 			.collect(Collectors.toUnmodifiableList());
@@ -113,7 +113,7 @@ class RosterReport
 			.filter(in(renamedFrom).negate())
 			.sorted(String.CASE_INSENSITIVE_ORDER)
 			.collect(Collectors.toUnmodifiableList());
-		var unknown = unrecorded.stream()
+		var unknown = unmatched.stream()
 			.filter(in(renamedTo).negate())
 			.sorted(String.CASE_INSENSITIVE_ORDER)
 			.collect(Collectors.toUnmodifiableList());
