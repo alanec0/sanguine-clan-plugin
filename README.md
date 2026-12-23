@@ -162,6 +162,12 @@ printed and, for Tombs of Amascut, the raid level. The clan records it and pays 
 like an approved `/submitraid`, files the time as a personal best for each member whose
 best it is, and announces both in Discord.
 
+The Chambers of Xeric lists its party only in the Raiding Party tab. When that tab isn't
+showing at the end, the party is the players the plugin saw inside the raid, and only if
+they number the team size the game printed. It keeps those names in memory and adds none
+while the switch is off. They are forgotten when the raid is completed, when the next one
+begins, and when the switch or the plugin is turned off.
+
 When the clan API answers that the time is a personal best, the plugin sends one more
 request, `PUT /personal-bests/{id}/screenshot`: a JPEG of the game as it looked when the
 raid ended, which goes on the PB's post in Discord. It shows what was on your screen, the
@@ -173,8 +179,10 @@ screenshot is sent for a raid that set no personal best.
 - A party with anyone outside the clan is never sent, and neither is a screenshot of it.
   Entry modes earn nothing and aren't sent either.
 - Everyone in the party with the switch on sends the same raid. It is recorded once.
-- When a raid is sent, chat says whether it was recorded.
-- With the switch off, chat mentions it once per session when you finish a clan-only raid.
+- When a raid is sent, chat says whether it was recorded. When a Chambers of Xeric party
+  can't be worked out and everyone seen was in the clan, chat says the raid wasn't sent.
+- With the switch off, chat mentions it once per session when you finish a clan-only raid
+  (in the Chambers of Xeric, only with the Raiding Party tab showing).
 
 ## Settings
 

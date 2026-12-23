@@ -40,6 +40,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
@@ -58,6 +59,7 @@ import net.runelite.api.events.ClanMemberLeft;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.PlayerSpawned;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
@@ -104,6 +106,8 @@ public class SanguineClanPlugin extends Plugin
 	private static final int RECHECK_TICKS = 100;
 	// a raid's time is printed at most this many ticks before its completion line
 	private static final int RAID_TIME_TICKS = 10;
+	// ends the chat line for a raid the plugin did not get recorded
+	private static final String SUBMIT_BY_HAND = ". If no teammate's plugin sent it, use /submitraid in Discord.";
 	// the characters an HTTP header value may contain
 	private static final Pattern SENDABLE_TOKEN = Pattern.compile("[\\x21-\\x7e]+");
 	/** e.g. "9:55 AM EST". */
@@ -192,10 +196,13 @@ public class SanguineClanPlugin extends Plugin
 
 	// whether the Submit clan raids hint has been shown this session
 	private boolean raidSettingHinted;
-	// the last raid times printed, and when
+	// the last raid times and team size printed, and when
 	private String raidChallengeTime;
 	private String raidOverallTime;
+	private Integer raidTeamSize;
 	private int raidTimeTick;
+	// everyone seen in the Chambers of Xeric since its raid began, for a party the game is not listing at the end
+	private final Set<String> chambersSeen = new HashSet<>();
 
 	private String lookupQuery;
 	private final Set<String> announcedGuests = new HashSet<>();
@@ -258,8 +265,8 @@ public class SanguineClanPlugin extends Plugin
 			announcedEvents.clear();
 			announcedApprovals.clear();
 			raidSettingHinted = false;
-			raidChallengeTime = null;
-			raidOverallTime = null;
+			forgetRaidTimes();
+			chambersSeen.clear();
 			showInfoBoxes(null);
 		});
 	}
@@ -283,8 +290,7 @@ public class SanguineClanPlugin extends Plugin
 		else if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			announcedGuests.clear();
-			raidChallengeTime = null;
-			raidOverallTime = null;
+			forgetRaidTimes();
 			// the next login uploads the roster again, changed or not, so the API knows it is current
 			uploadedRoster = null;
 			compareRoster();
@@ -315,6 +321,11 @@ public class SanguineClanPlugin extends Plugin
 			if (dataOutdated)
 			{
 				forgetApi();
+			}
+			// other players are remembered only with the setting on
+			if (!config.submitRaids())
+			{
+				chambersSeen.clear();
 			}
 			refresh();
 		});
@@ -371,6 +382,19 @@ public class SanguineClanPlugin extends Plugin
 			|| event.getType() == ChatMessageType.FRIENDSCHATNOTIFICATION)
 		{
 			var message = Text.removeTags(event.getMessage());
+			if (Raid.chambersBegunIn(message))
+			{
+				chambersSeen.clear();
+				if (config.submitRaids() && Raid.inChambers(client))
+				{
+					chambersSeen.addAll(Raid.playersInView(client));
+					log.debug("Chambers of Xeric began. In view: {}", chambersSeen);
+				}
+				else
+				{
+					log.debug("Chambers of Xeric began. Nobody was read: Submit clan raids is off, or the account is not inside");
+				}
+			}
 			var challengeTime = Raid.challengeTimeIn(message);
 			var overallTime = Raid.overallTimeIn(message);
 			if (challengeTime.isPresent() || overallTime.isPresent())
@@ -378,9 +402,21 @@ public class SanguineClanPlugin extends Plugin
 				forgetStaleRaidTimes();
 				raidChallengeTime = challengeTime.orElse(raidChallengeTime);
 				raidOverallTime = overallTime.orElse(raidOverallTime);
+				raidTeamSize = Raid.teamSizeIn(message).orElse(raidTeamSize);
 				raidTimeTick = client.getTickCount();
 			}
 			Raid.completedIn(message).ifPresent(this::raidCompleted);
+		}
+	}
+
+	/** With the setting on, remembers who is in the Chambers of Xeric: its party list is good only while the Raiding Party tab shows. */
+	@Subscribe
+	public void onPlayerSpawned(PlayerSpawned event)
+	{
+		var name = event.getPlayer().getName();
+		if (name != null && config.submitRaids() && Raid.inChambers(client) && chambersSeen.add(Text.toJagexName(name)))
+		{
+			log.debug("Seen in the Chambers of Xeric: {}", name);
 		}
 	}
 
@@ -390,27 +426,38 @@ public class SanguineClanPlugin extends Plugin
 		forgetStaleRaidTimes();
 		var challengeTime = raidChallengeTime;
 		var overallTime = raidOverallTime;
-		raidChallengeTime = null;
-		raidOverallTime = null;
+		var teamSize = raidTeamSize;
+		forgetRaidTimes();
+		var seenEarlier = List.copyOf(chambersSeen);
+		chambersSeen.clear();
 		var credentials = credentials();
 		var clan = client.getClanSettings();
 		if (credentials == null || clan == null || inAnotherClan()
 			|| settingsProblem() != null || lastFailure == SyncFailure.UNAUTHORIZED)
 		{
+			log.debug("{} not reported. Logged in: {}. Clan loaded: {}. In another clan: {}. Settings problem: {}. Last sync failure: {}",
+				completed.getName(), credentials != null, clan != null, inAnotherClan(), settingsProblem(), lastFailure);
 			return;
 		}
 		var clanNames = clan.getMembers().stream()
 			.map(member -> Names.normalize(member.getName()))
 			.collect(Collectors.toUnmodifiableSet());
-		var party = completed.getRaid().party(client);
+		var listed = completed.getRaid().party(client);
+		// the players around the account are read only with the setting on
+		var party = listed.isEmpty() && completed.getRaid() == Raid.CHAMBERS_OF_XERIC && config.submitRaids()
+			? chambersPartySeen(teamSize, seenEarlier, clanNames)
+			: listed;
 		var raiders = party.stream().map(Names::normalize).collect(Collectors.toUnmodifiableSet());
 		// a party without the account itself is one left over from an earlier raid
 		if (raiders.size() < 2 || !raiders.contains(Names.normalize(credentials.getAccountName())) || !clanNames.containsAll(raiders))
 		{
+			log.debug("{} not reported: its party {} is not two or more clan members with the account among them. Submit clan raids on: {}",
+				completed.getName(), party, config.submitRaids());
 			return;
 		}
 		if (!config.submitRaids())
 		{
+			log.debug("{} not reported: Submit clan raids is off", completed.getName());
 			if (!raidSettingHinted)
 			{
 				raidSettingHinted = true;
@@ -424,6 +471,30 @@ public class SanguineClanPlugin extends Plugin
 		apiClient.reportRaid(url, credentials, new RaidReport(completed.getName(), party, challengeTime, overallTime, completed.getRaid().level(client)),
 			submission -> clientThread.invoke(() -> raidReported(sent, submission,
 				personalBestId -> screenshot.thenAccept(jpeg -> apiClient.sendPbScreenshot(url, credentials, personalBestId, jpeg)))));
+	}
+
+	/**
+	 * The party of a finished Chambers of Xeric the game is not listing, which it does only while the Raiding
+	 * Party tab is showing: the players seen in the raid, if they number the team size the game printed.
+	 * Otherwise empty, and chat says the raid was not sent if everyone seen is in the clan.
+	 *
+	 * @param teamSize null when the game printed none, or printed a range
+	 */
+	private List<String> chambersPartySeen(Integer teamSize, List<String> seenEarlier, Set<String> clanNames)
+	{
+		var present = Raid.playersInView(client);
+		// a teammate who is dead or far off at the end was seen earlier
+		var seen = Stream.concat(present.stream(), seenEarlier.stream()).distinct().collect(Collectors.toUnmodifiableList());
+		var party = Stream.of(seen, present)
+			.filter(names -> teamSize != null && names.size() == teamSize)
+			.findFirst()
+			.orElse(List.of());
+		log.debug("Chambers of Xeric party not listed. Team size: {}. In view: {}. Seen in the raid: {}", teamSize, present, seen);
+		if (party.isEmpty() && seen.size() > 1 && seen.stream().map(Names::normalize).allMatch(clanNames::contains))
+		{
+			say("Sanguine: ", "raid not sent", SUBMIT_BY_HAND);
+		}
+		return party;
 	}
 
 	/** The next frame as a JPEG, without the split private messages. It is sent only for a personal best. */
@@ -470,9 +541,15 @@ public class SanguineClanPlugin extends Plugin
 	{
 		if (client.getTickCount() - raidTimeTick > RAID_TIME_TICKS)
 		{
-			raidChallengeTime = null;
-			raidOverallTime = null;
+			forgetRaidTimes();
 		}
+	}
+
+	private void forgetRaidTimes()
+	{
+		raidChallengeTime = null;
+		raidOverallTime = null;
+		raidTeamSize = null;
 	}
 
 	private void raidReported(int sent, RaidSubmission submission, Consumer<String> sendScreenshot)
@@ -498,7 +575,7 @@ public class SanguineClanPlugin extends Plugin
 				syncWanted = true;
 				// fall through
 			default:
-				say("Sanguine: ", "raid may not have been recorded", ". If no teammate's plugin sent it, use /submitraid in Discord.");
+				say("Sanguine: ", "raid may not have been recorded", SUBMIT_BY_HAND);
 		}
 	}
 

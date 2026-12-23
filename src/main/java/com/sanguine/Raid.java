@@ -11,7 +11,9 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Value;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.Player;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
@@ -19,6 +21,7 @@ import net.runelite.api.widgets.Widget;
 import net.runelite.client.util.Text;
 
 /** The raids, as the game names them when one is completed, and where the client keeps each one's party. */
+@Slf4j
 enum Raid
 {
 	CHAMBERS_OF_XERIC("Chambers of Xeric", Raid::chambersParty),
@@ -36,6 +39,9 @@ enum Raid
 	private static final Pattern OVERALL_TIME = Pattern.compile("(?i)(?:your raid is complete!.*Duration:|total completion time:)" + TIME);
 	// the rooms alone, which the Theatre of Blood and the Tombs of Amascut print as well
 	private static final Pattern CHALLENGE_TIME = Pattern.compile("(?i)(?<!total )completion time:" + TIME);
+	// only Chambers prints one, with its time: "3 players", but "Solo" alone and "11-15 players" for a large team
+	private static final Pattern TEAM_SIZE = Pattern.compile("(?i)your raid is complete!.*Team size:" + MARKER + "(\\d{1,3}) players");
+	private static final String CHAMBERS_BEGUN = "The raid has begun!";
 
 	/** A raid the game said the account completed. */
 	@Value
@@ -71,16 +77,45 @@ enum Raid
 	/** The overall time in a raid's completion message, e.g. "24:40.20". */
 	static Optional<String> overallTimeIn(String message)
 	{
-		return timeIn(OVERALL_TIME, message);
+		return firstGroup(OVERALL_TIME, message);
 	}
 
 	/** The challenge time (rooms only) in a raid's completion message. */
 	static Optional<String> challengeTimeIn(String message)
 	{
-		return timeIn(CHALLENGE_TIME, message);
+		return firstGroup(CHALLENGE_TIME, message);
 	}
 
-	private static Optional<String> timeIn(Pattern pattern, String message)
+	/** The team size in the Chambers of Xeric's completion message; empty for a solo raid and for a size given as a range. */
+	static Optional<Integer> teamSizeIn(String message)
+	{
+		return firstGroup(TEAM_SIZE, message).map(Integer::valueOf);
+	}
+
+	/** Whether a game message says a Chambers of Xeric raid has started. */
+	static boolean chambersBegunIn(String message)
+	{
+		return message.startsWith(CHAMBERS_BEGUN);
+	}
+
+	/** Whether the account is inside the Chambers of Xeric. */
+	static boolean inChambers(Client client)
+	{
+		return client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON) == 1;
+	}
+
+	/** The players the client is showing, the account itself included. Inside a raid they are all in its party. */
+	static List<String> playersInView(Client client)
+	{
+		return client.getTopLevelWorldView().players().stream()
+			.map(Player::getName)
+			.filter(Objects::nonNull)
+			.map(Text::toJagexName)
+			.distinct()
+			.collect(Collectors.toUnmodifiableList());
+	}
+
+	private static Optional<String> firstGroup(Pattern pattern, String message)
 	{
 		var matcher = pattern.matcher(message);
 		return matcher.find() ? Optional.of(matcher.group(1)) : Optional.empty();
@@ -103,12 +138,17 @@ enum Raid
 			.collect(Collectors.toUnmodifiableList());
 	}
 
-	/** The raiding party list of the side panel. */
+	/**
+	 * The raiding party list of the side panel, while that tab is showing. The client keeps the list it last
+	 * showed, which may be an earlier raid's, so one that is not showing is not read.
+	 */
 	private static Stream<String> chambersParty(Client client)
 	{
 		var list = client.getWidget(InterfaceID.RaidsSidepanel.LIST);
 		var rows = list == null ? null : list.getChildren();
-		return rows == null ? Stream.empty() : Arrays.stream(rows).map(Widget::getName);
+		var hidden = list != null && list.isHidden();
+		log.debug("Raiding Party list. Loaded: {}. Hidden: {}. Rows: {}", list != null, hidden, rows == null ? 0 : rows.length);
+		return rows == null || hidden ? Stream.empty() : Arrays.stream(rows).map(Widget::getName);
 	}
 
 	/** The names the raid's own party interface shows, one client variable per place in the party. */

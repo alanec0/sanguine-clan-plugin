@@ -56,6 +56,15 @@ public class RaidTest
 	}
 
 	@Test
+	public void aChambersTeamSizeIsReadWhenTheGameGivesItAsOneNumber()
+	{
+		assertEquals(Optional.of(3), Raid.teamSizeIn("Congratulations - your raid is complete!Team size: 3 players Duration: 37:04.20 (new personal best)"));
+		assertEquals(Optional.empty(), Raid.teamSizeIn("Congratulations - your raid is complete!Team size: Solo Duration: 37:04 Personal best: 30:00"));
+		assertEquals(Optional.empty(), Raid.teamSizeIn("Congratulations - your raid is complete!Team size: 11-15 players Duration: 37:04 Personal best: 30:00"));
+		assertEquals(Optional.empty(), Raid.teamSizeIn("Theatre of Blood total completion time: 24:40.20. Personal best: 20:45.00"));
+	}
+
+	@Test
 	public void theTimeOfARaidsRoomsAloneIsReadApartFromItsOverallTime()
 	{
 		var theatre = "Wave 'The Final Challenge' (Normal Mode) complete!Duration: 2:42Theatre of Blood completion time: 17:00.20 (new personal best)";
@@ -114,6 +123,20 @@ public class RaidTest
 		when(client.getWidget(InterfaceID.RaidsSidepanel.LIST)).thenReturn(list);
 
 		assertEquals(List.of("Main One"), Raid.CHAMBERS_OF_XERIC.party(client));
+	}
+
+	@Test
+	public void aRaidingPartyListThatIsNotShowingIsNotRead()
+	{
+		// the client keeps the list of a tab it showed earlier, perhaps in another raid
+		var named = mock(Widget.class);
+		when(named.getName()).thenReturn("<col=ff9040>Earlier Mate</col>");
+		var list = mock(Widget.class);
+		when(list.getChildren()).thenReturn(new Widget[]{named});
+		when(list.isHidden()).thenReturn(true);
+		when(client.getWidget(InterfaceID.RaidsSidepanel.LIST)).thenReturn(list);
+
+		assertEquals(List.of(), Raid.CHAMBERS_OF_XERIC.party(client));
 	}
 
 	@Test
