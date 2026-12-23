@@ -42,10 +42,12 @@ import javax.swing.SwingUtilities;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Player;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.WorldView;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanMember;
@@ -59,6 +61,7 @@ import net.runelite.api.events.ClanMemberLeft;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.PlayerSpawned;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
@@ -91,6 +94,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -1025,6 +1029,292 @@ public class PluginBehaviourTest
 		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
 
 		assertEquals("41:10", raidReports.get(0).getOverallTime());
+	}
+
+	@Test
+	public void aChambersPartyTheGameIsNotListingIsThePlayersInView()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Third Wheel");
+		inView("Main One", "Team\u00a0Mate", "Third Wheel");
+
+		finishChambersOf(3);
+
+		assertEquals(List.of(new RaidReport("Chambers of Xeric", List.of("Main One", "Team Mate", "Third Wheel"), null, "41:10", null)), raidReports);
+		assertEquals(List.of(), chatMessages());
+	}
+
+	@Test
+	public void aRaidingPartyListLeftFromEarlierIsPassedOverForThePlayersInView()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Earlier Mate");
+		var earlier = mock(Widget.class);
+		when(earlier.getName()).thenReturn("Earlier Mate");
+		var account = mock(Widget.class);
+		when(account.getName()).thenReturn("Main One");
+		var list = mock(Widget.class);
+		when(list.getChildren()).thenReturn(new Widget[]{account, earlier});
+		when(list.isHidden()).thenReturn(true);
+		when(client.getWidget(InterfaceID.RaidsSidepanel.LIST)).thenReturn(list);
+		inView("Main One", "Team Mate");
+
+		finishChambersOf(2);
+
+		assertEquals(List.of("Main One", "Team Mate"), raidReports.get(0).getParticipants());
+	}
+
+	@Test
+	public void aChambersTeammateOutOfViewAtTheEndWasSeenSinceTheRaidBegan()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Third Wheel");
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		// someone who left the lobby before the raid began is not in it
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Lobby Guest")));
+		inView("Main One", "Team Mate");
+		beginChambers();
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Third Wheel")));
+
+		finishChambersOf(3);
+
+		assertEquals(List.of("Main One", "Team Mate", "Third Wheel"), raidReports.get(0).getParticipants());
+	}
+
+	@Test
+	public void aChambersPartyThatCannotBeReadIsToldInChatAndNotSent()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Third Wheel");
+		inView("Main One", "Team Mate");
+
+		finishChambersOf(3);
+
+		assertTrue(raidReports.isEmpty());
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("raid not sent"));
+	}
+
+	@Test
+	public void aLargeChambersTeamTheGameSizesAsARangeIsToldInChatAndNotSent()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		inView("Main One", "Team Mate");
+
+		finishChambers("11-15 players");
+
+		assertTrue(raidReports.isEmpty());
+		assertTrue(onlyChatMessage().contains("raid not sent"));
+	}
+
+	@Test
+	public void aChambersPartyThatCannotBeReadSaysNothingAloneOrWithAnOutsider()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		inView("Main One");
+		finishChambers("Solo");
+		inView("Main One", "Outsider");
+
+		finishChambersOf(3);
+
+		assertTrue(raidReports.isEmpty());
+		assertEquals(List.of(), chatMessages());
+	}
+
+	@Test
+	public void aChambersPartyIsThePlayersInViewWhenSomeoneSeenEarlierHasLeft()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Left Early");
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Left Early")));
+		inView("Main One", "Team Mate");
+
+		finishChambersOf(2);
+
+		assertEquals(List.of("Main One", "Team Mate"), raidReports.get(0).getParticipants());
+	}
+
+	@Test
+	public void thePlayersSeenInOneChambersAreForgottenWhenItEnds()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Team Mate")));
+		inView("Main One");
+		finishChambersOf(2);
+
+		// the next raid's teammate is never seen
+		finishChambersOf(2);
+
+		assertEquals(1, raidReports.size());
+		assertEquals(List.of(), chatMessages());
+	}
+
+	@Test
+	public void aPlayerSeenOutsideTheChambersOrWithTheSettingOffIsNotRemembered()
+	{
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Third Wheel");
+		inView("Main One", "Team Mate");
+		// outside the Chambers, with the setting on
+		when(config.submitRaids()).thenReturn(true);
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Third Wheel")));
+		// inside it, with the setting off
+		when(config.submitRaids()).thenReturn(false);
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Third Wheel")));
+		when(config.submitRaids()).thenReturn(true);
+
+		finishChambersOf(3);
+
+		assertTrue(raidReports.isEmpty());
+	}
+
+	@Test
+	public void withTheSettingOffNoPlayersAreReadForAChambers()
+	{
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		inView("Main One", "Team Mate");
+		var teammate = player("Team Mate");
+
+		plugin.onPlayerSpawned(new PlayerSpawned(teammate));
+		finishChambersOf(2);
+
+		assertTrue(raidReports.isEmpty());
+		assertEquals(List.of(), chatMessages());
+		verify(client, never()).getTopLevelWorldView();
+	}
+
+	@Test
+	public void thePlayersInViewWhenAChambersBeginsAreNotRememberedOutsideItOrWithTheSettingOff()
+	{
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Third Wheel");
+		inView("Main One", "Team Mate", "Third Wheel");
+		// outside the Chambers, with the setting on
+		when(config.submitRaids()).thenReturn(true);
+		beginChambers();
+		// inside it, with the setting off
+		when(config.submitRaids()).thenReturn(false);
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		beginChambers();
+		when(config.submitRaids()).thenReturn(true);
+		inView("Main One", "Team Mate");
+
+		finishChambersOf(3);
+
+		assertTrue(raidReports.isEmpty());
+	}
+
+	@Test
+	public void thePlayersSeenAreForgottenWhenAChambersBeginsEvenWithTheSettingOff()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Team Mate")));
+		when(config.submitRaids()).thenReturn(false);
+		beginChambers();
+		when(config.submitRaids()).thenReturn(true);
+		inView("Main One");
+
+		finishChambersOf(2);
+
+		assertTrue(raidReports.isEmpty());
+	}
+
+	@Test
+	public void thePlayersSeenAreForgottenWhenTheSettingIsTurnedOff()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate");
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		plugin.onPlayerSpawned(new PlayerSpawned(player("Team Mate")));
+		when(config.submitRaids()).thenReturn(false);
+		changeSetting("submitRaids");
+		when(config.submitRaids()).thenReturn(true);
+		inView("Main One");
+
+		finishChambersOf(2);
+
+		assertTrue(raidReports.isEmpty());
+	}
+
+	@Test
+	public void aRaidingPartyListThatIsShowingIsThePartyWhoeverIsInView()
+	{
+		when(config.submitRaids()).thenReturn(true);
+		logInWithData();
+		clanOf("Sanguine PvM", "Main One", "Team Mate", "Passer By");
+		var account = mock(Widget.class);
+		when(account.getName()).thenReturn("Main One");
+		var teammate = mock(Widget.class);
+		when(teammate.getName()).thenReturn("Team Mate");
+		var list = mock(Widget.class);
+		when(list.getChildren()).thenReturn(new Widget[]{account, teammate});
+		when(client.getWidget(InterfaceID.RaidsSidepanel.LIST)).thenReturn(list);
+		inView("Main One", "Team Mate", "Passer By");
+
+		finishChambersOf(3);
+
+		assertEquals(List.of("Main One", "Team Mate"), raidReports.get(0).getParticipants());
+	}
+
+	private void beginChambers()
+	{
+		var begun = gameMessage("The raid has begun!");
+		begun.setType(ChatMessageType.FRIENDSCHATNOTIFICATION);
+		plugin.onChatMessage(begun);
+	}
+
+	private void finishChambersOf(int players)
+	{
+		finishChambers(players + " players");
+	}
+
+	/** Finishes a Chambers of Xeric with the Raiding Party tab not showing, its team size as the game prints it. */
+	private void finishChambers(String teamSize)
+	{
+		var time = gameMessage("<col=ef20ff>Congratulations - your raid is complete!</col><br>Team size: <col=ff0000>" + teamSize + "</col>"
+			+ " Duration:</col> <col=ff0000>41:10</col> Personal best: </col><col=ff0000>40:03</col>");
+		time.setType(ChatMessageType.FRIENDSCHATNOTIFICATION);
+		plugin.onChatMessage(time);
+		plugin.onChatMessage(gameMessage("Your completed Chambers of Xeric count is: <col=ff0000>57</col>."));
+	}
+
+	/** Puts players of those names in the client's view. */
+	@SuppressWarnings("unchecked")
+	private void inView(String... names)
+	{
+		var players = Arrays.stream(names).map(PluginBehaviourTest::player).collect(Collectors.toList());
+		IndexedObjectSet<Player> shown = mock(IndexedObjectSet.class);
+		when(shown.stream()).thenAnswer(call -> players.stream());
+		var worldView = mock(WorldView.class);
+		doReturn(shown).when(worldView).players();
+		when(client.getTopLevelWorldView()).thenReturn(worldView);
+	}
+
+	private static Player player(String name)
+	{
+		var player = mock(Player.class);
+		when(player.getName()).thenReturn(name);
+		return player;
 	}
 
 	@Test
