@@ -25,6 +25,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import lombok.AllArgsConstructor;
 import lombok.Value;
 import lombok.With;
 import net.runelite.client.util.QuantityFormatter;
@@ -64,13 +65,36 @@ class MemberOverview
 		QUIET,
 		/** Posted since the member last looked. */
 		NEW,
+		/** The name a line is about, brighter than the words after it. */
+		STRONG,
 	}
 
+	/** Something said after a line's text in a tone of its own, such as "leader" after a raider's name. */
 	@Value
-	static class Line
+	static class Aside
 	{
 		String text;
 		Tone tone;
+	}
+
+	@Value
+	@AllArgsConstructor
+	static class Line
+	{
+		/** For a line without a sprite among lines with one: it is indented as if it had one, so the texts line up. */
+		static final int NO_SPRITE = -1;
+
+		String text;
+		Tone tone;
+		/** The sprite drawn small before the text; null for a line without one. */
+		Integer sprite;
+		/** What follows the text, each in its own tone; empty for nothing. */
+		List<Aside> asides;
+
+		Line(String text, Tone tone)
+		{
+			this(text, tone, null, List.of());
+		}
 
 		static Line plain(String text)
 		{

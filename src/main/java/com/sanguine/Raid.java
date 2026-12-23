@@ -20,14 +20,20 @@ import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.util.Text;
 
-/** The raids, as the game names them when one is completed, and where the client keeps each one's party. */
+/**
+ * The raids: the name the game gives each when one is completed, the Wise Old Man metric its modes
+ * start with, the game message that says it has begun, and where the client keeps its party.
+ */
 @Slf4j
 enum Raid
 {
-	CHAMBERS_OF_XERIC("Chambers of Xeric", Raid::chambersParty),
-	THEATRE_OF_BLOOD("Theatre of Blood", partyNames(VarClientID.TOB_CLIENT_NAME0, 5)),
-	TOMBS_OF_AMASCUT("Tombs of Amascut", partyNames(VarClientID.TOA_CLIENT_NAME0, 8)),
-	FRACTURED_ARCHIVE("Fractured Archive", partyNames(VarClientID.TFA_CLIENT_NAME0, 8));
+	// a party can be inside the Chambers long before it starts
+	CHAMBERS_OF_XERIC("Chambers of Xeric", "chambers_of_xeric", "The raid has begun!", Raid::chambersParty),
+	// no message says it has begun: the plugin goes by its party status
+	THEATRE_OF_BLOOD("Theatre of Blood", "theatre_of_blood", null, partyNames(VarClientID.TOB_CLIENT_NAME0, 5)),
+	// these two have a message, and their party status stays at 1 inside; the Tombs' line can read "... (Expert Mode)..."
+	TOMBS_OF_AMASCUT("Tombs of Amascut", "tombs_of_amascut", "You enter the Tombs of Amascut", partyNames(VarClientID.TOA_CLIENT_NAME0, 8)),
+	FRACTURED_ARCHIVE("Fractured Archive", "the_fractured_archive", "You enter the Archive...", partyNames(VarClientID.TFA_CLIENT_NAME0, 8));
 
 	// a colour marker such as @mes_hl_red@, which removeTags leaves in
 	private static final String MARKER = "\\s*(?:@[^@\\s]+@)?";
@@ -41,7 +47,6 @@ enum Raid
 	private static final Pattern CHALLENGE_TIME = Pattern.compile("(?i)(?<!total )completion time:" + TIME);
 	// only Chambers prints one, with its time: "3 players", but "Solo" alone and "11-15 players" for a large team
 	private static final Pattern TEAM_SIZE = Pattern.compile("(?i)your raid is complete!.*Team size:" + MARKER + "(\\d{1,3}) players");
-	private static final String CHAMBERS_BEGUN = "The raid has begun!";
 
 	/** A raid the game said the account completed. */
 	@Value
@@ -53,12 +58,28 @@ enum Raid
 	}
 
 	private final String gameName;
+	private final String metric;
+	private final String beginLine;
 	private final Function<Client, Stream<String>> party;
 
-	Raid(String gameName, Function<Client, Stream<String>> party)
+	Raid(String gameName, String metric, String beginLine, Function<Client, Stream<String>> party)
 	{
 		this.gameName = gameName;
+		this.metric = metric;
+		this.beginLine = beginLine;
 		this.party = party;
+	}
+
+	/** The raid a game message says has begun; empty for any other message. */
+	static Optional<Raid> begunIn(String message)
+	{
+		return Arrays.stream(values()).filter(raid -> raid.beginLine != null && message.startsWith(raid.beginLine)).findFirst();
+	}
+
+	/** Whether a Wise Old Man metric is this raid, in any of its modes. */
+	boolean runs(String raidMetric)
+	{
+		return raidMetric.startsWith(metric);
 	}
 
 	/** The raid a game message says was completed; empty for any other message, and for an entry mode. */
@@ -95,7 +116,7 @@ enum Raid
 	/** Whether a game message says a Chambers of Xeric raid has started. */
 	static boolean chambersBegunIn(String message)
 	{
-		return message.startsWith(CHAMBERS_BEGUN);
+		return begunIn(message).filter(CHAMBERS_OF_XERIC::equals).isPresent();
 	}
 
 	/** Whether the account is inside the Chambers of Xeric. */

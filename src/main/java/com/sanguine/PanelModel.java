@@ -29,6 +29,8 @@ class PanelModel
 	boolean purchaseBusy;
 	/** Why the last slayer task request got no task, or how the last skip purchase went; null otherwise. */
 	String taskNotice;
+	/** The raid finder's groups; null while the clan has the raid finder turned off, and the Raids tab is then not shown. */
+	RaidBoard raids;
 	/** The titles of the member view's collapsed sections. */
 	@Builder.Default
 	Set<String> collapsed = Set.of();

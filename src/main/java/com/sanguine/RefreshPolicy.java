@@ -11,8 +11,25 @@ final class RefreshPolicy
 	/** Between two roster uploads, failed or not. */
 	static final Duration UPLOAD_SPACING = Duration.ofMinutes(10);
 
+	/** Between two checks of the raid finder's groups: a little under a minute, so the once-a-minute recheck always finds one due. */
+	static final Duration RAID_GROUP_SPACING = Duration.ofSeconds(50);
+	/**
+	 * The longest wait between two checks after a failure: they wait 1 minute, then 2. The clan API
+	 * closes a group whose leader has not checked for 10 minutes, so a short outage must not keep a
+	 * leader silent for long.
+	 */
+	static final Duration RAID_GROUP_RETRY_MAX = Duration.ofMinutes(2);
+
 	private RefreshPolicy()
 	{
+	}
+
+	/** Whether the raid finder's groups are due a check. While the clan has the finder turned off, that is once per {@code interval}. */
+	static boolean raidGroupsDue(Instant lastCheck, int consecutiveFailures, boolean finderOff, Duration interval, Instant now)
+	{
+		return consecutiveFailures > 0
+			? syncDue(null, lastCheck, consecutiveFailures, RAID_GROUP_RETRY_MAX, now)
+			: elapsed(lastCheck, finderOff ? interval : RAID_GROUP_SPACING, now);
 	}
 
 	static boolean elapsed(Instant since, Duration wait, Instant now)

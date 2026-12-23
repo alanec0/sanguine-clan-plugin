@@ -8,7 +8,9 @@ import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -144,5 +146,25 @@ public class RaidTest
 	{
 		assertEquals(List.of(), Raid.CHAMBERS_OF_XERIC.party(client));
 		assertEquals(List.of(), Raid.TOMBS_OF_AMASCUT.party(client));
+	}
+
+	@Test
+	public void aRaidIsKnownByItsMetricInAnyMode()
+	{
+		assertTrue(Raid.THEATRE_OF_BLOOD.runs("theatre_of_blood_hard_mode"));
+		assertTrue(Raid.CHAMBERS_OF_XERIC.runs("chambers_of_xeric"));
+		assertFalse(Raid.TOMBS_OF_AMASCUT.runs("theatre_of_blood"));
+	}
+
+	@Test
+	public void aRaidBeginsWithItsGameMessage()
+	{
+		assertEquals(Optional.of(Raid.FRACTURED_ARCHIVE), Raid.begunIn("You enter the Archive..."));
+		assertEquals(Optional.of(Raid.TOMBS_OF_AMASCUT), Raid.begunIn("You enter the Tombs of Amascut (Expert Mode)..."));
+		assertEquals(Optional.of(Raid.TOMBS_OF_AMASCUT), Raid.begunIn("You enter the Tombs of Amascut..."));
+		assertEquals(Optional.of(Raid.CHAMBERS_OF_XERIC), Raid.begunIn("The raid has begun!"));
+		assertEquals(Optional.empty(), Raid.begunIn("Challenge started: Archive Guardian."));
+		assertTrue(Raid.chambersBegunIn("The raid has begun!"));
+		assertFalse(Raid.chambersBegunIn("You enter the Archive..."));
 	}
 }

@@ -145,11 +145,23 @@ public interface SanguineClanConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "raidGroupNotice",
+		name = "Chat notice for raid groups",
+		description = "Chat message when a clan raid group opens, and when yours changes",
+		section = memberSection,
+		position = 4
+	)
+	default boolean raidGroupNotice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "taskInfoBox",
 		name = "Slayer task infobox",
 		description = "Show your slayer task as an infobox",
 		section = memberSection,
-		position = 4
+		position = 5
 	)
 	default boolean taskInfoBox()
 	{
@@ -161,7 +173,7 @@ public interface SanguineClanConfig extends Config
 		name = "Bounty infobox",
 		description = "Infobox while a bounty is open. Hover to list them.",
 		section = memberSection,
-		position = 5
+		position = 6
 	)
 	default boolean bountyInfoBox()
 	{
@@ -174,7 +186,7 @@ public interface SanguineClanConfig extends Config
 		description = "Adds \"Sanguine lookup\" to player right-click menus in chat and the clan and friends lists."
 			+ " Shows points, slayer tasks, alts and raids with you. Staff also see staff details.",
 		section = memberSection,
-		position = 6
+		position = 7
 	)
 	default boolean lookupMenu()
 	{
@@ -188,7 +200,7 @@ public interface SanguineClanConfig extends Config
 			+ " Sends the raid, its times and level, the party's names and, for a PB, a screenshot of the game.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
 		section = memberSection,
-		position = 7
+		position = 8
 	)
 	default boolean submitRaids()
 	{
@@ -196,6 +208,7 @@ public interface SanguineClanConfig extends Config
 	}
 
 	String COLLAPSED_SECTIONS = "collapsedSections";
+	String LAST_RAID_GROUP = "lastRaidGroup";
 	String ANNOUNCEMENTS_SEEN = "announcementsSeen";
 	String ANNOUNCEMENTS_NOTICED = "announcementsNoticed";
 
@@ -252,6 +265,24 @@ public interface SanguineClanConfig extends Config
 		description = ""
 	)
 	void collapsedSections(String titles);
+
+	@ConfigItem(
+		keyName = LAST_RAID_GROUP,
+		name = "Last raid group",
+		description = "The last raid group started, as JSON",
+		hidden = true
+	)
+	default String lastRaidGroup()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+		keyName = LAST_RAID_GROUP,
+		name = "",
+		description = ""
+	)
+	void lastRaidGroup(String choices);
 
 	@ConfigItem(
 		keyName = "uploadRoster",

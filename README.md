@@ -1,12 +1,13 @@
 # Sanguine Clan
 
 RuneLite plugin for members of the Sanguine clan. It puts your points and rank, your
-Sanguine Slayer task and the clan's open bounties in a side panel. You can also get a new
-slayer task from it and look up other clan members by name. Clan staff get extra tools for
-checking the in-game clan against the clan's data.
+Sanguine Slayer task, the clan's raid groups and its open bounties in a side panel. You can
+also get a new slayer task from it, start or join a raid group and look up other clan
+members by name. Clan staff get extra tools for checking the in-game clan against the
+clan's data.
 
-It doesn't do anything in game for you. It shows clan info, and if you turn it on, sends
-the clan the raids you finish with clanmates.
+It doesn't do anything in game for you. It shows clan info, lets you start and join raid
+groups, and if you turn it on, sends the clan the raids you finish with clanmates.
 
 ![The Sanguine Clan side panel](images/panel.png)
 
@@ -27,6 +28,15 @@ you're on the mod team.
 - **Slayer buttons:** get a task, get a new one or skip, same as `/slayer` in Discord. It
   asks before replacing a task, and the new one still gets posted in the slayer channel.
   Buy skips with clan points, same as `/slayer buy-skip`.
+- **Raid groups:** find a team on the Raids tab for a raid you're about to run. Each open
+  group shows who's in it, the roles it needs, the loot rule, its intensity if the leader
+  set one (learner, chill or efficient) and its leader's world (read from the in-game clan
+  chat). Your own group also shows when it closes. Join one, or start your own; you can be
+  in one at a time. Groups are also posted in the clan Discord, where members without the
+  plugin can join. When the leader's raid begins the group closes to joins, and the
+  leader can reopen it to fill a spot. A group closes when its leader closes it, after 30
+  minutes without a join, 2 hours after its last raid began, or once its leader has been
+  logged out for 10 minutes.
 - **Bounties:** every open bounty with the boss, reward, winners left, when it ends, who
   has claimed it and with what, and what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
@@ -51,10 +61,10 @@ you're on the mod team.
   and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
   points, slayer tasks, alts and raids with you.
 - **Infoboxes:** one for your task and one for open bounties.
-- **Chat messages:** when a bounty opens or closes, when an event starts or a vote opens
-  (also one from the last day that you weren't logged in for), when a new task is free, and
-  when there are new announcements, including ones posted while you were logged out. Only
-  you see them.
+- **Chat messages:** when a bounty opens or closes, when a raid group opens or yours
+  changes, when an event starts or a vote opens (also one from the
+  last day that you weren't logged in for), when a new task is free, and when there are new
+  announcements, including ones posted while you were logged out. Only you see them.
 
 Infoboxes and those chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, the staff roster lists and so on) to hide it; click again to bring it
@@ -122,8 +132,13 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
   It runs when you log in and then every 10 minutes. You can change the interval, but it
   never syncs more than once a minute, Refresh button included.
 - For staff a sync is three more GETs: `/known-names`, `/approvals` and `/roster-check`.
+- Between syncs, one GET of `/raid-groups` a minute while you're logged in, plus one at
+  login and after each change you make. It also tells the API a group's leader is still
+  online. After a failure it waits 1 minute, then 2. With the raid finder off, it's sent
+  once per refresh interval.
 - Every request has your token and the name of the account you're logged in to. Apart
-  from the two opt-in uploads below, nothing else about you or your game is sent.
+  from the raid group requests and the two opt-in uploads, all below, nothing else about
+  you or your game is sent.
 - If a sync fails it backs off: 1 minute, then 2, 4 and so on, up to the refresh interval.
   If your token is rejected it stops syncing until you change the token or log in to
   another account.
@@ -134,6 +149,13 @@ doesn't touch Wise Old Man, the wiki, the hiscores or Discord.
 - Buying skips sends one `POST /members/{id}/slayer/skip-purchases` per confirmed purchase,
   with how many and the price you were shown, and it's never retried. If the price has
   changed, nothing is bought.
+- Raid groups, one request per press, never retried: starting sends `POST /raid-groups`
+  (raid, team size, route, raid level, loot, intensity, role), joining
+  `PUT /raid-groups/{id}/members/{id}` (role), leaving `DELETE` on that address, and
+  reopening `PATCH /raid-groups/{id}`. Removing someone as the leader is the same
+  `DELETE` with their Discord id, as the API listed it.
+- One is sent without a press: that `PATCH`, each time a raid begins for a group you lead.
+- Clan members see the account name you started or joined on, in the plugin and in Discord.
 - Lookups and the guest check use what's already downloaded, so looking someone up or a
   guest joining sends nothing. The right-click option only opens the panel.
 - Clearing the token or turning the plugin off stops a sync in progress and clears what
@@ -194,6 +216,7 @@ screenshot is sent for a raid that set no personal best.
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
 | Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
 | Chat notice for announcements | on | New announcements, including ones posted while you were logged out |
+| Chat notice for raid groups | on | When a raid group opens (or is already open when you log in) and when yours changes |
 | Slayer task infobox | on | |
 | Bounty infobox | on | Shows how many are open, with the list on hover |
 | Right-click lookup | on | Adds "Sanguine lookup" to player name menus |

@@ -3,6 +3,7 @@ package com.sanguine.api;
 import com.google.gson.Gson;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import okhttp3.HttpUrl;
@@ -61,6 +62,23 @@ public class ClanApiClientTest
 		+ "\"task\":{\"boss\":\"Zulrah\",\"alsoCounts\":[],\"onlyItems\":[],\"note\":null,"
 		+ "\"assignedAt\":\"2026-12-07T08:00:00.000Z\",\"freeNewTaskAt\":\"2026-12-07T16:00:00.000Z\"},"
 		+ "\"tasksCompleted\":4,\"skips\":2}";
+
+	private static final String RAID_GROUP = "{\"id\":\"g1\",\"raid\":\"Theatre Of Blood\",\"metric\":\"theatre_of_blood\",\"size\":4,\"spotsLeft\":2,"
+		+ "\"intensity\":{\"id\":\"learner\",\"label\":\"Learner\"},\"split\":true,\"openedAt\":\"2026-12-07T12:00:00.000Z\",\"closesAt\":\"2026-12-07T12:30:00.000Z\",\"members\":["
+		+ "{\"discordId\":\"2\",\"rsn\":\"Team Mate\",\"role\":{\"id\":\"nfrz\",\"label\":\"North freeze\"},\"leader\":true,\"you\":false},"
+		+ "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"role\":{\"id\":\"any\",\"label\":\"Any role\"},\"leader\":false,\"you\":true}],"
+		+ "\"openRoles\":[{\"id\":\"range\",\"label\":\"Range\"},{\"id\":\"any\",\"label\":\"Any role\"}],\"needs\":[],"
+		+ "\"url\":\"https://discord.com/channels/9/50/60\"}";
+	private static final String RAID_GROUPS = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"groups\":[" + RAID_GROUP + "],\"raids\":["
+		+ "{\"metric\":\"theatre_of_blood\",\"name\":\"Theatre Of Blood\",\"maxSize\":5,\"anySize\":false,\"rolesBySize\":{"
+		+ "\"3\":[{\"id\":\"freeze\",\"label\":\"Freeze\"},{\"id\":\"any\",\"label\":\"Any role\"}]},\"routes\":[]},"
+		+ "{\"metric\":\"chambers_of_xeric\",\"name\":\"Chambers Of Xeric\",\"maxSize\":10,\"anySize\":true,\"rolesBySize\":{},\"routes\":[]},"
+		+ "{\"metric\":\"the_fractured_archive\",\"name\":\"The Fractured Archive\",\"maxSize\":8,\"anySize\":false,\"rolesBySize\":{},\"routes\":["
+		+ "{\"id\":\"right\",\"label\":\"Full right\",\"rooms\":\"Bork, Dreadnoth, Xarth\",\"roles\":["
+		+ "{\"id\":\"freeze\",\"label\":\"Freeze\"},{\"id\":\"none\",\"label\":\"No role\"}]}],\"levels\":null},"
+		+ "{\"metric\":\"tombs_of_amascut_expert\",\"name\":\"Tombs of Amascut (Expert Mode)\",\"maxSize\":8,\"anySize\":false,\"rolesBySize\":{},\"routes\":[],"
+		+ "\"levels\":{\"min\":300,\"max\":600,\"step\":5}}],"
+		+ "\"intensities\":[{\"id\":\"learner\",\"label\":\"Learner\"},{\"id\":\"chill\",\"label\":\"Chill\"},{\"id\":\"efficient\",\"label\":\"Efficient\"}]}";
 
 	private static final Credentials CREDENTIALS = new Credentials("secret-token", "Main One");
 
@@ -917,6 +935,181 @@ public class ClanApiClientTest
 		assertEquals(RaidSubmission.Outcome.UNKNOWN, report().getOutcome());
 		server.enqueue(new MockResponse().setResponseCode(503).setBody("<html>Service Unavailable</html>"));
 		assertEquals(RaidSubmission.Outcome.UNKNOWN, report().getOutcome());
+	}
+
+	/** The groups, null while the raid finder is off, or the failure. */
+	private Object raidGroups() throws Exception
+	{
+		var result = new CompletableFuture<Object>();
+		client.fetchRaidGroups(server.url("/"), CREDENTIALS, result::complete, result::complete);
+		return result.get(10, TimeUnit.SECONDS);
+	}
+
+	private RaidGroupChange change(RaidGroupRequest change) throws Exception
+	{
+		var result = new CompletableFuture<RaidGroupChange>();
+		client.changeRaidGroup(server.url("/"), CREDENTIALS, "1", change, result::complete);
+		return result.get(10, TimeUnit.SECONDS);
+	}
+
+	@Test
+	public void theRaidGroupsAreOneAuthenticatedRequest() throws Exception
+	{
+		server.enqueue(json(RAID_GROUPS));
+
+		var groups = (ApiRaidGroups) raidGroups();
+
+		var request = server.takeRequest();
+		assertEquals("GET", request.getMethod());
+		assertEquals("/raid-groups", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertEquals("Main One", request.getHeader("X-Account-Name"));
+		var group = groups.getGroups().get(0);
+		assertEquals("g1", group.getId());
+		assertEquals("Theatre Of Blood", group.getRaid());
+		assertEquals(Integer.valueOf(4), group.getSize());
+		assertEquals(2, group.getSpotsLeft());
+		assertTrue(group.isSplit() && group.hasRoom() && group.isMine());
+		assertEquals(new ApiRaidGroups.Member("2", "Team Mate", new ApiRaidGroups.Role("nfrz", "North freeze"), true, false), group.getMembers().get(0));
+		assertEquals(Arrays.asList(new ApiRaidGroups.Role("range", "Range"), new ApiRaidGroups.Role("any", "Any role")), group.getOpenRoles());
+		// the roles of a team are listed by how many it is for
+		assertEquals(Map.of(3, Arrays.asList(new ApiRaidGroups.Role("freeze", "Freeze"), new ApiRaidGroups.Role("any", "Any role"))),
+			groups.getRaids().get(0).getRolesBySize());
+		assertEquals(new ApiRaidGroups.Raid("chambers_of_xeric", "Chambers Of Xeric", 10, true, Map.of(), Arrays.asList(), null), groups.getRaids().get(1));
+		assertNull(group.getRoute());
+		assertEquals(new ApiRaidGroups.Intensity("learner", "Learner"), group.getIntensity());
+		assertEquals(Arrays.asList("Learner", "Chill", "Efficient"), Arrays.asList(groups.getIntensities().stream().map(ApiRaidGroups.Intensity::getLabel).toArray(String[]::new)));
+		// a raid level only where the raid has them
+		assertNull(group.getLevel());
+		assertEquals(new ApiRaidGroups.Levels(300, 600, 5), groups.getRaids().get(3).getLevels());
+		assertEquals(Arrays.asList(new ApiRaidGroups.Route("right", "Full right", "Bork, Dreadnoth, Xarth",
+			Arrays.asList(new ApiRaidGroups.Role("freeze", "Freeze"), new ApiRaidGroups.Role("none", "No role")))), groups.getRaids().get(2).getRoutes());
+	}
+
+	@Test
+	public void aRaidFinderThatIsOffIsNotAFailureAndABrokenAnswerIs() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(404).setBody("{\"error\":\"The raid finder is off\"}"));
+		assertNull(raidGroups());
+
+		// a group without its members, in an answer that is otherwise whole
+		server.enqueue(json(RAID_GROUPS.replace("\"members\":[", "\"crew\":[")));
+		assertEquals(SyncFailure.SERVER_ERROR, raidGroups());
+		// no intensities to start a group with
+		server.enqueue(json(RAID_GROUPS.replace("\"intensities\":[", "\"moods\":[")));
+		assertEquals(SyncFailure.SERVER_ERROR, raidGroups());
+
+		server.enqueue(new MockResponse().setResponseCode(401));
+		assertEquals(SyncFailure.UNAUTHORIZED, raidGroups());
+	}
+
+	@Test
+	public void aGroupIsStartedWithOnePostAndAnsweredWithTheGroup() throws Exception
+	{
+		server.enqueue(json(RAID_GROUP).setResponseCode(201));
+		server.enqueue(json(RAID_GROUP).setResponseCode(201));
+		server.enqueue(json(RAID_GROUP).setResponseCode(201));
+		server.enqueue(json(RAID_GROUP).setResponseCode(201));
+		server.enqueue(json(RAID_GROUP).setResponseCode(201));
+
+		var started = change(RaidGroupRequest.start("theatre_of_blood", 4, null, null, true, null, "nfrz"));
+		change(RaidGroupRequest.start("chambers_of_xeric", 3, null, null, false, "chill", null));
+		change(RaidGroupRequest.start("chambers_of_xeric", null, null, null, false, null, null));
+		change(RaidGroupRequest.start("the_fractured_archive", 5, "right", null, true, null, "freeze"));
+		change(RaidGroupRequest.start("tombs_of_amascut_expert", 4, null, 350, true, null, null));
+
+		assertEquals(RaidGroupChange.Outcome.DONE, started.getOutcome());
+		assertEquals("g1", started.getGroup().getId());
+		var request = server.takeRequest();
+		assertEquals("POST", request.getMethod());
+		assertEquals("/raid-groups", request.getPath());
+		assertEquals("Bearer secret-token", request.getHeader("Authorization"));
+		assertEquals("{\"metric\":\"theatre_of_blood\",\"size\":4,\"split\":true,\"role\":\"nfrz\"}", request.getBody().readUtf8());
+		// no role is sent for a raid without them, and an intensity only when the leader gave one
+		assertEquals("{\"metric\":\"chambers_of_xeric\",\"size\":3,\"split\":false,\"intensity\":\"chill\"}", server.takeRequest().getBody().readUtf8());
+		// and no size for a group of any size
+		assertEquals("{\"metric\":\"chambers_of_xeric\",\"split\":false}", server.takeRequest().getBody().readUtf8());
+		// a route is sent where the team picked one
+		assertEquals("{\"metric\":\"the_fractured_archive\",\"size\":5,\"route\":\"right\",\"split\":true,\"role\":\"freeze\"}", server.takeRequest().getBody().readUtf8());
+		// and a raid level where the raid has them
+		assertEquals("{\"metric\":\"tombs_of_amascut_expert\",\"size\":4,\"level\":350,\"split\":true}", server.takeRequest().getBody().readUtf8());
+	}
+
+	@Test
+	public void aGroupIsJoinedWithAPutAndLeftWithADeleteOfTheMembersOwnPlaceInIt() throws Exception
+	{
+		server.enqueue(json(RAID_GROUP));
+		server.enqueue(json(RAID_GROUP));
+		server.enqueue(new MockResponse().setResponseCode(204));
+
+		assertEquals("g1", change(RaidGroupRequest.join("g1", "range")).getGroup().getId());
+		change(RaidGroupRequest.join("g1", null));
+		assertEquals(RaidGroupChange.of(RaidGroupChange.Outcome.DONE), change(RaidGroupRequest.leave("g1")));
+		server.enqueue(new MockResponse().setResponseCode(204));
+		change(RaidGroupRequest.remove("g1", "2"));
+
+		var joined = server.takeRequest();
+		assertEquals("PUT", joined.getMethod());
+		assertEquals("/raid-groups/g1/members/1", joined.getPath());
+		assertEquals("{\"role\":\"range\"}", joined.getBody().readUtf8());
+		assertEquals("{}", server.takeRequest().getBody().readUtf8());
+		var left = server.takeRequest();
+		assertEquals("DELETE", left.getMethod());
+		assertEquals("/raid-groups/g1/members/1", left.getPath());
+		// by its leader, of someone else's place
+		var removed = server.takeRequest();
+		assertEquals("DELETE", removed.getMethod());
+		assertEquals("/raid-groups/g1/members/2", removed.getPath());
+	}
+
+	@Test
+	public void aGroupsRaidBeginningAndItsReopeningAreAPatchOfTheGroup() throws Exception
+	{
+		server.enqueue(json(RAID_GROUP.replace("\"split\":true", "\"split\":true,\"inRaid\":true")));
+		server.enqueue(json(RAID_GROUP));
+
+		assertTrue(change(RaidGroupRequest.raidBegan("g1")).getGroup().isInRaid());
+		assertFalse(change(RaidGroupRequest.reopen("g1")).getGroup().isInRaid());
+
+		var began = server.takeRequest();
+		assertEquals("PATCH", began.getMethod());
+		assertEquals("/raid-groups/g1", began.getPath());
+		assertEquals("{\"inRaid\":true}", began.getBody().readUtf8());
+		assertEquals("{\"inRaid\":false}", server.takeRequest().getBody().readUtf8());
+	}
+
+	@Test
+	public void aRefusedGroupChangeCarriesTheApisReasonAndAnUnreadableAnswerNone() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(409).setBody("{\"error\":\"That group is full\",\"reason\":\"FULL\"}"));
+		assertEquals(new RaidGroupChange(RaidGroupChange.Outcome.REFUSED, null, "That group is full"), change(RaidGroupRequest.join("g1", null)));
+
+		server.enqueue(new MockResponse().setResponseCode(404).setBody("{\"error\":\"That group has closed\"}"));
+		assertEquals("That group has closed", change(RaidGroupRequest.leave("g1")).getDetail());
+
+		server.enqueue(new MockResponse().setResponseCode(403).setBody("{\"error\":\"Raid groups are for clan members with a rank\"}"));
+		assertEquals(RaidGroupChange.Outcome.REFUSED, change(RaidGroupRequest.join("g1", null)).getOutcome());
+
+		server.enqueue(new MockResponse().setResponseCode(401));
+		assertEquals(RaidGroupChange.Outcome.UNAUTHORIZED, change(RaidGroupRequest.join("g1", null)).getOutcome());
+
+		server.enqueue(new MockResponse().setResponseCode(500));
+		assertEquals(RaidGroupChange.Outcome.UNKNOWN, change(RaidGroupRequest.join("g1", null)).getOutcome());
+
+		// a 503 that is not the API's own, and a group missing what the API always sends
+		server.enqueue(new MockResponse().setResponseCode(503).setBody("<html>Service Unavailable</html>"));
+		assertEquals(RaidGroupChange.Outcome.UNKNOWN, change(RaidGroupRequest.join("g1", null)).getOutcome());
+		server.enqueue(json("{\"id\":\"g1\"}"));
+		assertEquals(RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN), change(RaidGroupRequest.join("g1", null)));
+	}
+
+	@Test
+	public void aGroupChangeThatGetsNoAnswerIsNotSentAgain() throws Exception
+	{
+		server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
+
+		assertEquals(RaidGroupChange.Outcome.UNKNOWN, change(RaidGroupRequest.start("theatre_of_blood", 4, null, null, true, null, null)).getOutcome());
+		assertEquals(1, server.getRequestCount());
 	}
 
 	@Test

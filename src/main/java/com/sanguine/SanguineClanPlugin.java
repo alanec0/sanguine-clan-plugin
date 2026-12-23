@@ -1,11 +1,16 @@
 package com.sanguine;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonSyntaxException;
 import com.google.inject.Provides;
 import com.sanguine.api.ApiAnnouncement;
+import com.sanguine.api.ApiRaidGroups;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.RaidGroupChange;
+import com.sanguine.api.RaidGroupRequest;
 import com.sanguine.api.RaidReport;
 import com.sanguine.api.RaidSubmission;
 import com.sanguine.api.RosterMember;
@@ -48,6 +53,7 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
+import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.clan.ClanRank;
@@ -60,7 +66,9 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.PlayerSpawned;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
@@ -84,14 +92,14 @@ import net.runelite.client.util.Text;
 import okhttp3.HttpUrl;
 
 /**
- * A side panel with a clan member's standing, slayer task, bounties, raid partners and events, and for staff a
+ * A side panel with a clan member's standing, slayer task, bounties, raid groups, raid partners and events, and for staff a
  * comparison of the in-game clan with the clan's data. It talks only to the clan API and
  * never acts in the game.
  */
 @Slf4j
 @PluginDescriptor(
 	name = "Sanguine Clan",
-	description = "Your Sanguine slayer task, the clan's bounties, your raid partners and member lookups, with rank and guest checks for staff",
+	description = "Your Sanguine slayer task, the clan's bounties and raid groups, your raid partners and member lookups, with rank and guest checks for staff",
 	tags = {"clan", "slayer", "bounty", "raid", "rank", "guest", "lookup", "discord", "sanguine"}
 )
 public class SanguineClanPlugin extends Plugin
@@ -99,6 +107,8 @@ public class SanguineClanPlugin extends Plugin
 	/** The one clan this plugin is for, as it is named in game. The API takes no other clan's roster. */
 	private static final String CLAN_NAME = "Sanguine PvM";
 	private static final String LOOKUP = "Sanguine lookup";
+	/** A Theatre of Blood party status from here up is inside the raid; 1 is in a party still outside. */
+	private static final int THEATRE_INSIDE = 2;
 	private static final String NO_TITLE = "No title";
 	// an event that began longer ago is no news to someone logging in
 	private static final Duration NEW_EVENT = Duration.ofDays(1);
@@ -115,6 +125,9 @@ public class SanguineClanPlugin extends Plugin
 
 	@Inject
 	private Client client;
+
+	@Inject
+	private Gson gson;
 
 	@Inject
 	private ClientThread clientThread;
@@ -181,6 +194,26 @@ public class SanguineClanPlugin extends Plugin
 	// set when skips were bought: the download that follows shows the rest of what changed, and the notice stays through it
 	private boolean purchaseShown;
 
+	// the raid finder's groups as last downloaded, with the member's own changes since; null before the first answer and while logged out
+	private ApiRaidGroups raidGroups;
+	// whether the API said the clan has the raid finder off: it is then asked once per download interval, not each minute
+	private boolean raidGroupsOff;
+	private Instant lastGroupsCheck;
+	private int groupsCheckFailures;
+	private boolean groupsCheckInFlight;
+	// set when the groups shown may be out of date, so they are downloaded without waiting for the minute
+	private boolean groupsCheckWanted;
+	// counts the member's own changes, so an answer from before one is not shown over it
+	private int groupChanges;
+	private boolean groupChangeInFlight;
+	// why the last change was not made; kept through the check that follows the change, cleared by the one after
+	private String raidGroupNotice;
+	private boolean raidGroupNoticeHeld;
+	// whether the Theatre of Blood's party status says the account is inside, so only going in counts as its raid beginning
+	private boolean insideTheatre;
+	// a raid that began while no request could be sent; the next refresh that can sends it
+	private Raid raidBegunUnsent;
+
 	// set by compareRoster(); the roster is null when it cannot be compared, and rosterNote says why
 	private List<RosterMember> roster;
 	private String rosterNote;
@@ -210,6 +243,8 @@ public class SanguineClanPlugin extends Plugin
 	private final Map<String, String> announcedBounties = new HashMap<>();
 	// events already announced in chat: title and start
 	private final Set<String> announcedEvents = new HashSet<>();
+	// raid groups already announced in chat, by id
+	private final Set<String> announcedGroups = new HashSet<>();
 	// the last seen count of each staff queue, by label
 	private final Map<String, Integer> announcedApprovals = new HashMap<>();
 	// assignedAt of a task seen before a new one became free
@@ -239,6 +274,7 @@ public class SanguineClanPlugin extends Plugin
 			name -> clientThread.invokeLater(() -> lookUp(name)),
 			action -> clientThread.invokeLater(() -> taskPressed(action)),
 			order -> clientThread.invokeLater(() -> buySkipsPressed(order)),
+			change -> clientThread.invokeLater(() -> raidGroupPressed(change)),
 			title -> clientThread.invokeLater(() -> toggleSection(title)),
 			() -> clientThread.invokeLater(this::panelClosed),
 			spriteManager);
@@ -263,10 +299,12 @@ public class SanguineClanPlugin extends Plugin
 			announcedGuests.clear();
 			announcedBounties.clear();
 			announcedEvents.clear();
+			announcedGroups.clear();
 			announcedApprovals.clear();
 			raidSettingHinted = false;
 			forgetRaidTimes();
 			chambersSeen.clear();
+			insideTheatre = false;
 			showInfoBoxes(null);
 		});
 	}
@@ -291,6 +329,11 @@ public class SanguineClanPlugin extends Plugin
 		{
 			announcedGuests.clear();
 			forgetRaidTimes();
+			// a group lasts minutes, so the ones shown would be stale by the next login, which downloads them at once
+			raidGroups = null;
+			groupsCheckWanted = true;
+			insideTheatre = false;
+			raidBegunUnsent = null;
 			// the next login uploads the roster again, changed or not, so the API knows it is current
 			uploadedRoster = null;
 			compareRoster();
@@ -382,6 +425,10 @@ public class SanguineClanPlugin extends Plugin
 			|| event.getType() == ChatMessageType.FRIENDSCHATNOTIFICATION)
 		{
 			var message = Text.removeTags(event.getMessage());
+			Raid.begunIn(message)
+				// the Chambers' line reaches the raid's whole chat channel, and only those inside are in the raid
+				.filter(raid -> raid != Raid.CHAMBERS_OF_XERIC || Raid.inChambers(client))
+				.ifPresent(this::raidBegun);
 			if (Raid.chambersBegunIn(message))
 			{
 				chambersSeen.clear();
@@ -407,6 +454,45 @@ public class SanguineClanPlugin extends Plugin
 			}
 			Raid.completedIn(message).ifPresent(this::raidCompleted);
 		}
+	}
+
+	/** The game has no message for the Theatre of Blood beginning: it begins when its party status says the account is inside. */
+	@Subscribe
+	public void onVarbitChanged(VarbitChanged event)
+	{
+		if (event.getVarbitId() != VarbitID.TOB_CLIENT_PARTYSTATUS)
+		{
+			return;
+		}
+		log.debug("{} party status is now {}", Raid.THEATRE_OF_BLOOD, event.getValue());
+		var wasInside = insideTheatre;
+		insideTheatre = event.getValue() >= THEATRE_INSIDE;
+		// a status that changes while inside, as it may on a death, is no new raid
+		if (insideTheatre && !wasInside)
+		{
+			raidBegun(Raid.THEATRE_OF_BLOOD);
+		}
+	}
+
+	/** Tells the API that the group the member leads for this raid is in its raid. */
+	private void raidBegun(Raid raid)
+	{
+		if (!raidGroupsTakeChanges())
+		{
+			log.debug("{} began while no raid group request could be sent ({}). Kept for the next refresh", raid, raidGroupBlocked());
+			raidBegunUnsent = raid;
+			return;
+		}
+		raidBegunUnsent = null;
+		raidGroups.getGroups().stream()
+			.filter(group -> group.isLed() && raid.runs(group.getMetric()))
+			.findFirst()
+			.ifPresent(group ->
+			{
+				log.debug("{} began. Its raid group, which the member leads, is in its raid", raid);
+				// sent for every raid, since each moves the group's closing time on; only the first is said in chat
+				changeRaidGroup(RaidGroupRequest.raidBegan(group.getId()), group.isInRaid() ? null : group.getRaid());
+			});
 	}
 
 	/** With the setting on, remembers who is in the Chambers of Xeric: its party list is good only while the Raiding Party tab shows. */
@@ -644,17 +730,26 @@ public class SanguineClanPlugin extends Plugin
 		compareRoster();
 		if (loggedIn)
 		{
-			// the settings panel enforces the range; this guards a hand-edited value
-			var interval = Duration.ofMinutes(Math.max(5, config.refreshMinutes()));
 			if (lastFailure != SyncFailure.UNAUTHORIZED
-				&& RefreshPolicy.syncDue(syncWanted || taskHeld ? null : lastSync, lastAttempt, consecutiveFailures, interval, clock.instant()))
+				&& RefreshPolicy.syncDue(syncWanted || taskHeld ? null : lastSync, lastAttempt, consecutiveFailures, refreshInterval(), clock.instant()))
 			{
 				startSync();
 			}
+			if (raidBegunUnsent != null && raidGroupsTakeChanges())
+			{
+				raidBegun(raidBegunUnsent);
+			}
+			checkRaidGroups();
 			uploadRosterIfChanged();
 			announceFreeTask();
 		}
 		publish();
+	}
+
+	/** The settings panel enforces the range; this guards a hand-edited value. */
+	private Duration refreshInterval()
+	{
+		return Duration.ofMinutes(Math.max(5, config.refreshMinutes()));
 	}
 
 	void refreshPressed()
@@ -722,8 +817,9 @@ public class SanguineClanPlugin extends Plugin
 			announceAnnouncements();
 			announceApprovals();
 			announceFreeTask();
-			// only now is it known whether the token may upload
+			// only now is it known whether the token may upload, or check the raid groups
 			uploadRosterIfChanged();
+			checkRaidGroups();
 		}
 		else
 		{
@@ -736,6 +832,13 @@ public class SanguineClanPlugin extends Plugin
 		publish();
 	}
 
+	/** The API turned the token down on a request apart from the downloads. */
+	private void tokenRejected()
+	{
+		lastFailure = SyncFailure.UNAUTHORIZED;
+		dropRejectedData();
+	}
+
 	/** A rejected token loses access to what it downloaded, the staff records included. */
 	private void dropRejectedData()
 	{
@@ -744,7 +847,207 @@ public class SanguineClanPlugin extends Plugin
 		lastSync = null;
 		lookupQuery = null;
 		taskNotice = null;
+		forgetRaidGroups();
 		compareRoster();
+	}
+
+	/** Drops the raid finder's groups along with the rest of the data. The request spacing is kept. */
+	private void forgetRaidGroups()
+	{
+		raidGroups = null;
+		raidGroupsOff = false;
+		groupsCheckFailures = 0;
+		groupsCheckInFlight = false;
+		groupsCheckWanted = false;
+		groupChangeInFlight = false;
+		raidGroupNotice = null;
+		raidGroupNoticeHeld = false;
+		raidBegunUnsent = null;
+	}
+
+	/** Downloads the raid finder's groups once a minute, apart from the sync, so a group shows while it still has room. */
+	private void checkRaidGroups()
+	{
+		var credentials = credentials();
+		// not during a change: this answer could arrive first and show the groups without the change
+		if (memberData == null || groupsCheckInFlight || groupChangeInFlight || settingsProblem() != null || credentials == null
+			|| !(groupsCheckWanted || RefreshPolicy.raidGroupsDue(lastGroupsCheck, groupsCheckFailures, raidGroupsOff, refreshInterval(), clock.instant())))
+		{
+			return;
+		}
+		groupsCheckInFlight = true;
+		groupsCheckWanted = false;
+		lastGroupsCheck = clock.instant();
+		var sent = generation;
+		var changes = groupChanges;
+		apiClient.fetchRaidGroups(apiUrl(), credentials,
+			groups -> clientThread.invoke(() -> raidGroupsChecked(sent, changes, groups, null)),
+			failure -> clientThread.invoke(() -> raidGroupsChecked(sent, changes, null, failure)));
+	}
+
+	/** @param groups null with a failure, and while the clan has the raid finder off */
+	private void raidGroupsChecked(int sent, int changes, ApiRaidGroups groups, SyncFailure failure)
+	{
+		// also ignored once a rejected token has dropped the data
+		if (sent != generation || memberData == null)
+		{
+			return;
+		}
+		groupsCheckInFlight = false;
+		if (failure == SyncFailure.UNAUTHORIZED)
+		{
+			tokenRejected();
+		}
+		else if (failure != null)
+		{
+			groupsCheckFailures++;
+		}
+		// Out of date, so not shown and asked for again: the member has changed a group since it
+		// was sent or is changing one now, or it arrived between scenes or worlds, or after a logout.
+		else if (changes != groupChanges || groupChangeInFlight || credentials() == null)
+		{
+			groupsCheckWanted = true;
+		}
+		else
+		{
+			groupsCheckFailures = 0;
+			raidGroupsOff = groups == null;
+			var before = raidGroups;
+			raidGroups = groups;
+			if (!raidGroupNoticeHeld)
+			{
+				raidGroupNotice = null;
+			}
+			raidGroupNoticeHeld = false;
+			announceRaidGroups(before);
+		}
+		refresh();
+	}
+
+	/** Makes the change to a raid group that a button asks for: one request per press. */
+	void raidGroupPressed(RaidGroupRequest change)
+	{
+		changeRaidGroup(change, null);
+	}
+
+	/**
+	 * Sends one request to change a raid group. Only a button press sends one, or the raid of a
+	 * group the member leads beginning.
+	 *
+	 * @param begun the raid's name when the request says it has begun, to say so in chat once it is made; null otherwise
+	 */
+	private void changeRaidGroup(RaidGroupRequest change, String begun)
+	{
+		forgetOtherAccount();
+		var discordId = memberData == null ? null : memberData.getMe().getDiscordId();
+		if (discordId != null && raidGroupsTakeChanges())
+		{
+			groupChangeInFlight = true;
+			raidGroupNotice = null;
+			var sent = generation;
+			apiClient.changeRaidGroup(apiUrl(), credentials(), discordId, change,
+				answer -> clientThread.invoke(() -> raidGroupChanged(sent, change, begun, answer)));
+		}
+		publish();
+	}
+
+	private void raidGroupChanged(int sent, RaidGroupRequest change, String begun, RaidGroupChange answer)
+	{
+		if (sent != generation || memberData == null)
+		{
+			return;
+		}
+		groupChangeInFlight = false;
+		groupChanges++;
+		// whatever the answer, the groups shown are a guess until the API is asked again
+		groupsCheckWanted = true;
+		switch (answer.getOutcome())
+		{
+			case DONE:
+				// checks answered during a change are discarded, so this is still the list the member acted on; null after a logout
+				raidGroups = raidGroups == null ? null : raidGroups.after(change, answer.getGroup());
+				log.debug("Raid group changed: {}", change);
+				// remembered, so the next Start dialog opens on these choices
+				if (change.getGroupId() == null)
+				{
+					config.lastRaidGroup(gson.toJson(change));
+				}
+				// the member pressed nothing, so they are told
+				if (begun != null && config.raidGroupNotice())
+				{
+					say("Sanguine raid group: ", begun, " is in raid, joins closed.");
+				}
+				break;
+			case REFUSED:
+				raidGroupNotice = answer.getDetail() + ".";
+				raidGroupNoticeHeld = true;
+				break;
+			case UNAUTHORIZED:
+				tokenRejected();
+				break;
+			default:
+				raidGroupNotice = "No answer from the clan API. Your group may or may not have changed.";
+				raidGroupNoticeHeld = true;
+		}
+		refresh();
+	}
+
+	/** Whether a request for a change to the raid groups can be sent right now. */
+	private boolean raidGroupsTakeChanges()
+	{
+		return raidGroups != null && raidGroupBlocked() == null;
+	}
+
+	/** Why no raid group button can send its request right now; null when they can. */
+	private String raidGroupBlocked()
+	{
+		if (credentials() == null)
+		{
+			return "log in first";
+		}
+		if (settingsProblem() != null)
+		{
+			return "see above";
+		}
+		return groupChangeInFlight ? "sending..." : null;
+	}
+
+	/** What the panel's Raids tab shows; null as {@link PanelModel} says. */
+	private RaidBoard raidBoard()
+	{
+		if (raidGroupsOff)
+		{
+			return null;
+		}
+		if (raidGroups == null)
+		{
+			return RaidBoard.waiting(credentials() == null ? "Log in to see raid groups." : "Raid groups show here once downloaded.");
+		}
+		return RaidBoard.of(raidGroups, memberData.getMe().getDiscordId() != null, clanWorlds(), clock.instant(), clock.getZone())
+			.withUnavailable(raidGroupBlocked())
+			.withNotice(raidGroupNotice)
+			.withLastStart(lastRaidGroup());
+	}
+
+	/** The raid group the member last started; null when there was none, or the setting that keeps it cannot be read. */
+	private RaidGroupRequest lastRaidGroup()
+	{
+		try
+		{
+			return gson.fromJson(config.lastRaidGroup(), RaidGroupRequest.class);
+		}
+		catch (JsonSyntaxException e)
+		{
+			return null;
+		}
+	}
+
+	/** The world of everyone in the clan chat, by normalized name; empty when not in this clan's chat. */
+	private Map<String, Integer> clanWorlds()
+	{
+		return Stream.ofNullable(clanChat())
+			.flatMap(chat -> chat.getMembers().stream())
+			.collect(Collectors.toUnmodifiableMap(member -> Names.normalize(Text.toJagexName(member.getName())), ClanChannelMember::getWorld, (first, again) -> first));
 	}
 
 	/** Asks the API for a slayer task: one request per button press, never on its own. */
@@ -831,7 +1134,10 @@ public class SanguineClanPlugin extends Plugin
 		return discordId;
 	}
 
-	/** Takes the answer to a slayer request, unless it is for data since forgotten: a rejected token drops the data, any other answer goes to {@code onAnswer}. */
+	/**
+	 * Takes the answer to a slayer request, unless it is for data since forgotten: a rejected token
+	 * drops the data, any other answer goes to {@code onAnswer}, which finds the data still there.
+	 */
 	private void slayerAnswered(int sent, boolean unauthorized, Runnable onAnswer)
 	{
 		if (sent != generation)
@@ -843,10 +1149,10 @@ public class SanguineClanPlugin extends Plugin
 		purchaseInFlight = false;
 		if (unauthorized)
 		{
-			lastFailure = SyncFailure.UNAUTHORIZED;
-			dropRejectedData();
+			tokenRejected();
 		}
-		else
+		// a raid groups check can have had the token rejected meanwhile, which drops the data
+		else if (memberData != null)
 		{
 			onAnswer.run();
 		}
@@ -919,6 +1225,7 @@ public class SanguineClanPlugin extends Plugin
 		uploadInFlight = false;
 		lookupQuery = null;
 		awaitedTask = null;
+		forgetRaidGroups();
 		compareRoster();
 	}
 
@@ -929,6 +1236,8 @@ public class SanguineClanPlugin extends Plugin
 		if (credentials != null && syncedAccount != null && !syncedAccount.equals(credentials.getAccountName()))
 		{
 			forgetData();
+			// a login checks the raid groups at once, whichever account it is on
+			groupsCheckWanted = true;
 		}
 	}
 
@@ -1061,6 +1370,92 @@ public class SanguineClanPlugin extends Plugin
 			opened.forEach(bounty -> say("Sanguine bounty: ", bounty.getTitle(), bounty.terms()));
 			closed.forEach(boss -> say("Sanguine bounty closed: ", boss, "."));
 		}
+	}
+
+	/**
+	 * Says in chat each raid group with room, once, when it is first seen (those open at login
+	 * included), unless the member is in a group. For their own group it says who joined or left
+	 * since the last check, and when it closed.
+	 *
+	 * @param before the groups at the last check; null when there was none
+	 */
+	private void announceRaidGroups(ApiRaidGroups before)
+	{
+		var groups = raidGroups == null ? List.<ApiRaidGroups.Group>of() : raidGroups.getGroups();
+		var opened = groups.stream()
+			.filter(group -> group.hasRoom() && !announcedGroups.contains(group.getId()))
+			.collect(Collectors.toUnmodifiableList());
+		// marked as announced even when nothing is said, so turning the setting on or leaving a group replays no old groups;
+		// groups in a raid are dropped, so reopening one announces it again
+		announcedGroups.retainAll(groups.stream().filter(group -> !group.isInRaid()).map(ApiRaidGroups.Group::getId).collect(Collectors.toUnmodifiableSet()));
+		// the member's own group is never announced, also not once they have left it
+		Stream.concat(opened.stream(), groups.stream().filter(ApiRaidGroups.Group::isMine)).map(ApiRaidGroups.Group::getId).forEach(announcedGroups::add);
+		if (!config.raidGroupNotice())
+		{
+			return;
+		}
+
+		Stream.ofNullable(before)
+			.flatMap(earlier -> earlier.getGroups().stream())
+			.filter(ApiRaidGroups.Group::isMine)
+			.findFirst()
+			.ifPresent(was -> announceOwnRaidGroup(was, groups));
+		if (groups.stream().anyMatch(ApiRaidGroups.Group::isMine))
+		{
+			return;
+		}
+		if (opened.size() > 2)
+		{
+			say("Sanguine raid groups: ", opened.size() + " new", " in the side panel.");
+			return;
+		}
+		// e.g. "Theatre Of Blood, learner, 3 spots left, started by Main One."
+		opened.forEach(group -> say("Sanguine raid group: ", group.getRaid(), Stream.of(
+				RaidBoard.intensity(group),
+				group.getSize() == null ? "any size" : RaidBoard.room(group),
+				group.getMembers().stream().filter(ApiRaidGroups.Member::isLeader).findFirst().map(leader -> "started by " + leader.getRsn()).orElse(null))
+			.filter(Objects::nonNull)
+			.map(part -> ", " + part)
+			.collect(Collectors.joining()) + "."));
+	}
+
+	/** @param was the member's group at the last check */
+	private void announceOwnRaidGroup(ApiRaidGroups.Group was, List<ApiRaidGroups.Group> groups)
+	{
+		var now = groups.stream().filter(group -> group.getId().equals(was.getId())).findFirst().orElse(null);
+		if (now == null)
+		{
+			say("Sanguine raid group: ", was.getRaid(), " closed.");
+			return;
+		}
+		// left with the button in Discord, or removed by its leader
+		if (!now.isMine())
+		{
+			say("Sanguine raid group: you're no longer in the ", now.getRaid(), " group.");
+			return;
+		}
+		namesOnlyIn(now, was).forEach(name -> say("Sanguine raid group: ", name, " joined" + ownRoom(now) + "."));
+		namesOnlyIn(was, now).forEach(name -> say("Sanguine raid group: ", name, " left" + ownRoom(now) + "."));
+	}
+
+	/** The end of a "joined" or "left" line: the room left, or nothing while the group is in its raid. */
+	private static String ownRoom(ApiRaidGroups.Group group)
+	{
+		if (group.isInRaid())
+		{
+			return "";
+		}
+		return ", " + (group.getSpotsLeft() == 0 ? "the group is full" : RaidBoard.room(group));
+	}
+
+	/** The names of the members of {@code group} who are not in {@code other}. */
+	private static List<String> namesOnlyIn(ApiRaidGroups.Group group, ApiRaidGroups.Group other)
+	{
+		var others = other.getMembers().stream().map(ApiRaidGroups.Member::getDiscordId).collect(Collectors.toUnmodifiableSet());
+		return group.getMembers().stream()
+			.filter(member -> !others.contains(member.getDiscordId()))
+			.map(ApiRaidGroups.Member::getRsn)
+			.collect(Collectors.toUnmodifiableList());
 	}
 
 	/** Announces once each event and vote that began within the last day, so one that began while logged out is not missed. */
@@ -1289,7 +1684,8 @@ public class SanguineClanPlugin extends Plugin
 					.withSkipOffer(asShown(overview.getSkipOffer(), purchaseInFlight, rollInFlight ? "getting a task..." : null)))
 				.taskBusy(rollInFlight)
 				.purchaseBusy(purchaseInFlight)
-				.taskNotice(taskNotice);
+				.taskNotice(taskNotice)
+				.raids(raidBoard());
 		}
 		if (!isStaff())
 		{
@@ -1438,11 +1834,18 @@ public class SanguineClanPlugin extends Plugin
 		return newest == null ? null : ChronoUnit.DAYS.between(newest, clock.instant());
 	}
 
+	/** The clan's chat; null when logged out, in no clan chat or in another clan's. */
+	private ClanChannel clanChat()
+	{
+		var clanChat = client.getGameState() == GameState.LOGGED_IN ? client.getClanChannel() : null;
+		return clanChat == null || inAnotherClan() ? null : clanChat;
+	}
+
 	/** The guests in the clan chat, the concerning ones first; null when not in this clan's chat. */
 	private List<GuestEntry> guests()
 	{
-		var clanChat = client.getGameState() == GameState.LOGGED_IN ? client.getClanChannel() : null;
-		if (clanChat == null || inAnotherClan())
+		var clanChat = clanChat();
+		if (clanChat == null)
 		{
 			return null;
 		}
