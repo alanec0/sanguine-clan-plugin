@@ -6,12 +6,15 @@ import static com.sanguine.Fixtures.NOW;
 import com.sanguine.api.ApiAnnouncement;
 import com.sanguine.api.ApiEvent;
 import com.sanguine.api.ApiKnownName;
+import com.sanguine.api.ApiRaidGroups;
 import com.sanguine.api.ApiSlayer;
 import com.sanguine.api.ApiTask;
 import com.sanguine.api.ClanApiClient;
 import com.sanguine.api.ClanData;
 import com.sanguine.api.Credentials;
 import com.sanguine.api.MemberData;
+import com.sanguine.api.RaidGroupChange;
+import com.sanguine.api.RaidGroupRequest;
 import com.sanguine.api.RaidReport;
 import com.sanguine.api.RaidSubmission;
 import com.sanguine.api.RosterMember;
@@ -33,10 +36,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import net.runelite.api.ChatMessageType;
@@ -62,6 +68,7 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.PlayerSpawned;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
@@ -146,6 +153,11 @@ public class PluginBehaviourTest
 	private final List<RaidReport> raidReports = new ArrayList<>();
 	private Consumer<RaidSubmission> onRaidAnswered;
 	private Consumer<Image> onNextFrame;
+	private int groupChecks;
+	private Consumer<ApiRaidGroups> onGroupsChecked;
+	private Consumer<SyncFailure> onGroupsCheckFailed;
+	private final List<RaidGroupRequest> groupChanges = new ArrayList<>();
+	private Consumer<RaidGroupChange> onGroupChanged;
 
 	private final Player account = mock(Player.class);
 
@@ -205,6 +217,19 @@ public class PluginBehaviourTest
 			onNextFrame = call.getArgument(0);
 			return null;
 		}).when(drawManager).requestNextFrameListener(any());
+		doAnswer(call ->
+		{
+			groupChecks++;
+			onGroupsChecked = call.getArgument(2);
+			onGroupsCheckFailed = call.getArgument(3);
+			return null;
+		}).when(apiClient).fetchRaidGroups(any(), any(), any(), any());
+		doAnswer(call ->
+		{
+			groupChanges.add(call.getArgument(3));
+			onGroupChanged = call.getArgument(4);
+			return null;
+		}).when(apiClient).changeRaidGroup(any(), any(), any(), any(), any());
 		doAnswer(call ->
 		{
 			call.<Runnable>getArgument(0).run();
@@ -1719,26 +1744,27 @@ public class PluginBehaviourTest
 		// an exception while drawing fails the test here; on the real event thread it would only be logged
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, title -> { }, () -> { }, spriteManager);
 			panel.setModel(model);
 			// the member view comes first; the staff tabs are not in the panel until their view is chosen
-			assertEquals(Arrays.asList("Clan", "History", "Staff 6"), titles(tabsOf(panel)));
+			assertEquals(Arrays.asList("Clan", "Raids", "History", "Staff 6"), titles(tabsOf(panel)));
 			assertTrue(tabsOf(panel).get(0).isSelected());
 			// every count at its widest still fits on one row
 			var views = views(tabsOf(panel));
-			tabsOf(panel).get(2).setText("Staff 99+");
+			tabsOf(panel).get(1).setText("Raids 99+");
+			tabsOf(panel).get(3).setText("Staff 99+");
 			assertTrue(String.valueOf(views.getPreferredSize().width), views.getPreferredSize().width <= PluginPanel.PANEL_WIDTH - 20);
 			panel.setModel(model);
 
 			panel.showLookup();
 			var tabs = tabsOf(panel);
 			// one application; a rank change and a blacklisted member; a rename, a leaver and a stranger
-			assertEquals(Arrays.asList("Clan", "History", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
-			assertTrue(tabs.get(2).isSelected() && tabs.get(3).isSelected());
+			assertEquals(Arrays.asList("Clan", "Raids", "History", "Staff 6", "Now 1", "Ranks 2", "Roster 3"), titles(tabs));
+			assertTrue(tabs.get(3).isSelected() && tabs.get(4).isSelected());
 
-			((MaterialTabGroup) tabs.get(4).getParent()).select(tabs.get(4));
+			((MaterialTabGroup) tabs.get(5).getParent()).select(tabs.get(5));
 			panel.showLookup();
-			assertTrue(tabs.get(3).isSelected());
+			assertTrue(tabs.get(4).isSelected());
 		});
 
 		// the roster's sections hide under their headers, the count still showing
@@ -1746,10 +1772,10 @@ public class PluginBehaviourTest
 		var collapsed = plugin.buildModel();
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(model);
 			panel.showLookup();
-			var roster = tabsOf(panel).get(5);
+			var roster = tabsOf(panel).get(6);
 			((MaterialTabGroup) roster.getParent()).select(roster);
 			assertNotNull(labelWith(panel, "Gone Away"));
 			panel.setModel(collapsed);
@@ -1796,13 +1822,13 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, title -> { }, () -> { }, spriteManager);
 			panel.setModel(model);
 			var tabs = tabsOf(panel);
-			assertEquals(Arrays.asList("Clan", "History"), titles(tabs));
+			assertEquals(Arrays.asList("Clan", "Raids", "History"), titles(tabs));
 
 			// the history has a tab of its own, which a redraw leaves chosen
-			views(tabs).select(tabs.get(1));
+			views(tabs).select(tabs.get(2));
 			panel.setModel(model);
 			assertNull(labelWith(panel, "Zulrah"));
 			assertNotNull(labelWith(panel, "Monthly leaderboard"));
@@ -1848,7 +1874,7 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(open);
 			assertNotNull(labelWith(panel, "Zulrah"));
 			panel.setModel(collapsed);
@@ -1878,10 +1904,10 @@ public class PluginBehaviourTest
 
 		SwingUtilities.invokeAndWait(() ->
 		{
-			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, plugin::toggleSection, () -> { }, spriteManager);
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, plugin::toggleSection, () -> { }, spriteManager);
 			panel.setModel(open);
 			var tabs = tabsOf(panel);
-			views(tabs).select(tabs.get(1));
+			views(tabs).select(tabs.get(2));
 			assertNotNull(labelWith(panel, "Raid Buddy"));
 			panel.setModel(collapsed);
 			assertNull(labelWith(panel, "Raid Buddy"));
@@ -2453,7 +2479,7 @@ public class PluginBehaviourTest
 		// a lookup shows the rank of the account looked up, here the alt
 		assertEquals(altIcon, model.getLookupRankIcon());
 		assertEquals("Rank: Sage", model.getLookup().getDetails().get(0));
-		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, title -> { }, () -> { }, spriteManager).setModel(model));
+		SwingUtilities.invokeAndWait(() -> new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, title -> { }, () -> { }, spriteManager).setModel(model));
 
 		setGameState(GameState.LOGIN_SCREEN);
 		assertEquals("Main One", plugin.buildModel().getAccountName());
@@ -2551,5 +2577,861 @@ public class PluginBehaviourTest
 		onDownloaded.accept(DATA);
 		verify(infoBoxManager).removeInfoBox(shown.getValue());
 		verify(infoBoxManager, times(1)).addInfoBox(any());
+	}
+
+	private static final ApiRaidGroups.Member ME = Fixtures.raider("1", "Main One", "range");
+	private static final ApiRaidGroups.Member MATE = Fixtures.raider("2", "Team Mate", "nfrz");
+	private static final ApiRaidGroups.Member THIRD = Fixtures.raider("3", "Third One", "melee");
+	/** A group for four that Team Mate leads alone. */
+	private static final ApiRaidGroups.Group THEIRS = Fixtures.raidGroup("g1", 4, MATE);
+
+	/** Logged in with the data downloaded and the first check of the raid groups answered with these. */
+	private void logInWithGroups(ApiRaidGroups.Group... groups)
+	{
+		logInWithData();
+		onGroupsChecked.accept(Fixtures.raidGroups(groups));
+	}
+
+	/** A minute later, the check of the raid groups that is then due is answered with these. */
+	private void nextCheckFinds(ApiRaidGroups.Group... groups)
+	{
+		after(Duration.ofMinutes(1));
+		onGroupsChecked.accept(Fixtures.raidGroups(groups));
+	}
+
+	private RaidBoard raidBoard()
+	{
+		return plugin.buildModel().getRaids();
+	}
+
+	@Test
+	public void theRaidGroupsAreCheckedOnceTheDownloadIsInThenEveryMinuteWhileLoggedIn()
+	{
+		logIn();
+		// not before the download has shown that the token is taken
+		assertEquals(0, groupChecks);
+		assertNull(plugin.buildModel().getRaids());
+
+		onDownloaded.accept(DATA);
+		assertEquals(1, groupChecks);
+		verify(apiClient).fetchRaidGroups(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")), any(), any());
+		assertEquals("Raid groups show here once downloaded.", raidBoard().getNote());
+
+		onGroupsChecked.accept(Fixtures.raidGroups(THEIRS));
+		assertNull(raidBoard().getNote());
+		assertEquals("g1", raidBoard().getOpen().get(0).getId());
+
+		after(Duration.ofSeconds(30));
+		assertEquals(1, groupChecks);
+		after(Duration.ofSeconds(30));
+		assertEquals(2, groupChecks);
+		// not again while that one is unanswered
+		after(Duration.ofMinutes(1));
+		assertEquals(2, groupChecks);
+
+		setGameState(GameState.LOGIN_SCREEN);
+		after(Duration.ofMinutes(5));
+		assertEquals(2, groupChecks);
+		// the downloads keep their own pace
+		assertEquals(1, downloads);
+	}
+
+	@Test
+	public void whileTheClanHasTheRaidFinderOffNothingShowsAndItIsAskedOncePerDownloadInterval()
+	{
+		logInWithData();
+		onGroupsChecked.accept(null);
+
+		assertNull(plugin.buildModel().getRaids());
+		after(Duration.ofMinutes(29));
+		assertEquals(1, groupChecks);
+		after(Duration.ofMinutes(1));
+		assertEquals(2, groupChecks);
+
+		onGroupsChecked.accept(Fixtures.raidGroups());
+		assertTrue(raidBoard().getOpen().isEmpty());
+		after(Duration.ofMinutes(1));
+		assertEquals(3, groupChecks);
+	}
+
+	@Test
+	public void aFailedCheckOfTheRaidGroupsWaitsAMinuteThenTwoAndKeepsWhatWasShown()
+	{
+		logInWithGroups(THEIRS);
+
+		after(Duration.ofMinutes(1));
+		onGroupsCheckFailed.accept(SyncFailure.NETWORK);
+		assertEquals("g1", raidBoard().getOpen().get(0).getId());
+		after(Duration.ofSeconds(50));
+		assertEquals(2, groupChecks);
+		after(Duration.ofSeconds(10));
+		assertEquals(3, groupChecks);
+
+		onGroupsCheckFailed.accept(SyncFailure.SERVER_ERROR);
+		after(Duration.ofMinutes(1));
+		assertEquals(3, groupChecks);
+		after(Duration.ofMinutes(1));
+		assertEquals(4, groupChecks);
+
+		// and no longer than that, so the leader of a group is not silent for long once the API is back
+		onGroupsCheckFailed.accept(SyncFailure.SERVER_ERROR);
+		after(Duration.ofMinutes(2));
+		assertEquals(5, groupChecks);
+
+		// back to once a minute after one that worked
+		onGroupsChecked.accept(Fixtures.raidGroups());
+		after(Duration.ofMinutes(1));
+		assertEquals(6, groupChecks);
+	}
+
+	@Test
+	public void aTokenRejectedWhileCheckingTheRaidGroupsDropsTheDataLikeAnyOtherRejection()
+	{
+		logInWithGroups(THEIRS);
+
+		after(Duration.ofMinutes(1));
+		onGroupsCheckFailed.accept(SyncFailure.UNAUTHORIZED);
+
+		var model = plugin.buildModel();
+		assertNull(model.getOverview());
+		assertNull(model.getRaids());
+		assertTrue(model.getNotice(), model.getNotice().startsWith("Token rejected."));
+		after(Duration.ofHours(1));
+		assertEquals(2, groupChecks);
+		assertEquals(1, downloads);
+	}
+
+	@Test
+	public void loggingOutDropsTheGroupsAndTheNextLoginChecksAtOnce()
+	{
+		logInWithGroups(THEIRS);
+		after(Duration.ofMinutes(1));
+		var unanswered = onGroupsChecked;
+
+		setGameState(GameState.LOGIN_SCREEN);
+		assertEquals("Log in to see raid groups.", raidBoard().getNote());
+		// an answer that arrives after logging out is not shown either
+		unanswered.accept(Fixtures.raidGroups(THEIRS));
+		assertEquals("Log in to see raid groups.", raidBoard().getNote());
+
+		now = now.plus(Duration.ofSeconds(5));
+		logIn();
+		assertEquals(3, groupChecks);
+	}
+
+	@Test
+	public void aLoginOnAnotherAccountChecksTheGroupsAsSoonAsItsDownloadIsIn()
+	{
+		logInWithGroups(THEIRS);
+		nextCheckFinds(THEIRS);
+		assertEquals(2, groupChecks);
+
+		setGameState(GameState.LOGIN_SCREEN);
+		when(account.getName()).thenReturn("Alt One");
+		now = now.plus(Duration.ofSeconds(5));
+		logIn();
+		assertEquals(2, downloads);
+		assertEquals(2, groupChecks);
+		onDownloaded.accept(DATA);
+
+		// without waiting out the minute since the first account's last check
+		assertEquals(3, groupChecks);
+	}
+
+	@Test
+	public void aGroupWithRoomIsAnnouncedOnceIncludingOnesOpenAtLogin()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		var full = Fixtures.raidGroup("g2", 2, THIRD, Fixtures.raider("4", "Fourth One", "any"));
+
+		logInWithGroups(THEIRS, full);
+
+		var message = onlyChatMessage();
+		assertTrue(message, message.contains("Sanguine raid group: ") && message.contains("Theatre Of Blood") && message.contains(", 3 spots left, started by Team Mate."));
+
+		nextCheckFinds(THEIRS, full, Fixtures.raidGroup("g3", 3, THIRD));
+		assertEquals(2, chatMessages().size());
+		// a group first seen full is announced when a spot in it opens
+		nextCheckFinds(Fixtures.raidGroup("g2", 2, THIRD));
+		assertEquals(3, chatMessages().size());
+		// and not again when it fills and then has room
+		nextCheckFinds(full);
+		nextCheckFinds(Fixtures.raidGroup("g2", 2, THIRD));
+		nextCheckFinds();
+		assertEquals(3, chatMessages().size());
+	}
+
+	@Test
+	public void aGroupsIntensityIsSaidWithItWhenItsLeaderGaveOne()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+
+		logInWithGroups(Fixtures.with(THEIRS, "intensity", new ApiRaidGroups.Intensity("learner", "Learner")));
+
+		assertTrue(onlyChatMessage(), onlyChatMessage().contains(", learner, 3 spots left, started by Team Mate."));
+		assertEquals(Arrays.asList("Learner", "Split"), raidBoard().getOpen().get(0).getTags());
+	}
+
+	@Test
+	public void manyGroupsOpenAtLoginTakeOneChatLine()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+
+		logInWithGroups(THEIRS, Fixtures.raidGroup("g2", 4, THIRD), Fixtures.raidGroup("g3", 4, Fixtures.raider("4", "Fourth One", "any")));
+
+		assertTrue(onlyChatMessage(), onlyChatMessage().contains("Sanguine raid groups: ") && onlyChatMessage().contains("3 new") && onlyChatMessage().contains(" in the side panel."));
+	}
+
+	@Test
+	public void raidGroupsAreNotAnnouncedWhenTurnedOffNorAgainOnceTurnedOnNorWhileInAGroup()
+	{
+		logInWithGroups(THEIRS);
+		when(config.raidGroupNotice()).thenReturn(true);
+		nextCheckFinds(THEIRS);
+		verify(chatMessageManager, never()).queue(any());
+
+		// in a group of their own, another one opening is not for them, now or once they have left
+		var own = Fixtures.raidGroup("g2", 4, THIRD, ME);
+		nextCheckFinds(THEIRS, own);
+		nextCheckFinds(THEIRS, own, Fixtures.raidGroup("g3", 4, Fixtures.raider("4", "Fourth One", "any")));
+		plugin.raidGroupPressed(RaidGroupRequest.leave("g2"));
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.DONE));
+		onGroupsChecked.accept(Fixtures.raidGroups(THEIRS, Fixtures.raidGroup("g2", 4, THIRD), Fixtures.raidGroup("g3", 4, Fixtures.raider("4", "Fourth One", "any"))));
+
+		verify(chatMessageManager, never()).queue(any());
+	}
+
+	@Test
+	public void inTheirOwnGroupTheMemberIsToldWhoJoinedOrLeftAndWhenItCloses()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(Fixtures.raidGroup("g1", 3, ME));
+		// the member's own group is not announced to them
+		verify(chatMessageManager, never()).queue(any());
+
+		nextCheckFinds(Fixtures.raidGroup("g1", 3, ME, MATE));
+		nextCheckFinds(Fixtures.raidGroup("g1", 3, ME, MATE, THIRD));
+		nextCheckFinds(Fixtures.raidGroup("g1", 3, ME, THIRD));
+		nextCheckFinds();
+		nextCheckFinds();
+
+		var said = chatMessages();
+		assertEquals(4, said.size());
+		assertTrue(said.get(0), said.get(0).contains("Team Mate") && said.get(0).contains(" joined, 1 spot left."));
+		assertTrue(said.get(1), said.get(1).contains("Third One") && said.get(1).contains(" joined, the group is full."));
+		assertTrue(said.get(2), said.get(2).contains("Team Mate") && said.get(2).contains(" left, 1 spot left."));
+		assertTrue(said.get(3), said.get(3).contains("Theatre Of Blood") && said.get(3).contains(" closed."));
+	}
+
+	@Test
+	public void whoJoinedOrLeftAGroupInItsRaidIsToldWithoutTheRoomNobodyCanTake()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(Fixtures.raidGroup("g1", 4, MATE, ME));
+
+		// Third One joined and the leader went inside between two checks
+		nextCheckFinds(Fixtures.with(Fixtures.raidGroup("g1", 4, MATE, ME, THIRD), "inRaid", true, "openRoles", List.of()));
+		nextCheckFinds(Fixtures.with(Fixtures.raidGroup("g1", 4, MATE, ME), "inRaid", true, "openRoles", List.of()));
+
+		var said = chatMessages();
+		assertEquals(2, said.size());
+		assertTrue(said.get(0), said.get(0).contains("Third One") && said.get(0).contains(" joined."));
+		assertTrue(said.get(1), said.get(1).contains("Third One") && said.get(1).contains(" left."));
+	}
+
+	@Test
+	public void joiningSendsOneRequestForTheMembersOwnIdAndShowsTheGroupItIsAnsweredWith()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(THEIRS);
+		assertTrue(raidBoard().isFree());
+
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		// a second press before the answer sends nothing
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+
+		assertEquals(Arrays.asList(RaidGroupRequest.join("g1", "range")), groupChanges);
+		verify(apiClient).changeRaidGroup(eq(HttpUrl.parse("https://clan.example")), eq(new Credentials("secret-token", "Main One")), eq("1"), any(), any());
+		assertEquals("sending...", raidBoard().getUnavailable());
+
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g1", 4, MATE, ME), null));
+
+		assertEquals("g1", raidBoard().getMine().getId());
+		assertNull(raidBoard().getUnavailable());
+		assertFalse(raidBoard().isFree());
+		// the groups are checked again without waiting for the minute, and the member's own change is not said in chat
+		assertEquals(2, groupChecks);
+		onGroupsChecked.accept(Fixtures.raidGroups(Fixtures.raidGroup("g1", 4, MATE, ME)));
+		assertEquals(1, chatMessages().size());
+	}
+
+	@Test
+	public void startingAGroupShowsItAndLeavingItAsItsLeaderTakesItAway()
+	{
+		logInWithGroups();
+
+		var started = RaidGroupRequest.start("theatre_of_blood", 4, null, null, true, null, "range");
+		plugin.raidGroupPressed(started);
+		assertEquals(Arrays.asList(started), groupChanges);
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g9", 4, ME), null));
+		assertTrue(raidBoard().getMine().isLed());
+
+		onGroupsChecked.accept(Fixtures.raidGroups(Fixtures.raidGroup("g9", 4, ME)));
+		plugin.raidGroupPressed(RaidGroupRequest.leave("g9"));
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.DONE));
+
+		assertNull(raidBoard().getMine());
+		assertTrue(raidBoard().isFree());
+		assertEquals(3, groupChecks);
+	}
+
+	@Test
+	public void aGroupShowsTheWorldOfALeaderWhoIsInTheClanChat()
+	{
+		logInWithGroups(THEIRS);
+		assertEquals(Arrays.asList("Split"), raidBoard().getOpen().get(0).getTags());
+
+		clanChat(inChat("Team Mate", ClanRank.OWNER));
+
+		assertEquals(Arrays.asList("Split", "W330"), raidBoard().getOpen().get(0).getTags());
+	}
+
+	@Test
+	public void theGroupLastStartedIsKeptForTheNextOneToOpenOn() throws Exception
+	{
+		logInWithGroups();
+		assertNull(raidBoard().getLastStart());
+		var started = RaidGroupRequest.start("the_fractured_archive", 5, "right", null, false, "chill", "freeze");
+
+		plugin.raidGroupPressed(started);
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g9", 5, ME), null));
+		var kept = ArgumentCaptor.forClass(String.class);
+		verify(config).lastRaidGroup(kept.capture());
+		when(config.lastRaidGroup()).thenReturn(kept.getValue());
+		var board = raidBoard();
+
+		assertEquals(started, board.getLastStart());
+		var raids = board.getRaids();
+		var intensities = board.getIntensities();
+		SwingUtilities.invokeAndWait(() ->
+		{
+			assertEquals(started, new SanguineClanPanel.StartForm(raids, intensities, started).request());
+			// without one, and for a raid the finder no longer takes, the usual choices
+			var usual = RaidGroupRequest.start("theatre_of_blood", 4, null, null, true, null, "any");
+			assertEquals(usual, new SanguineClanPanel.StartForm(raids, intensities, null).request());
+			assertEquals(usual, new SanguineClanPanel.StartForm(raids, intensities, RaidGroupRequest.start("gone_raid", 3, null, null, false, null, null)).request());
+			// a choice the raid no longer has is left at the usual, and the rest are kept
+			var chambers = new SanguineClanPanel.StartForm(raids, intensities, RaidGroupRequest.start("chambers_of_xeric", 40, "left", 350, false, null, "melee"));
+			assertEquals(RaidGroupRequest.start("chambers_of_xeric", null, null, null, false, null, null), chambers.request());
+			// a raid level is kept within what its raid is run at, and otherwise starts at the lowest
+			var expert = RaidGroupRequest.start("tombs_of_amascut_expert", 4, null, 350, true, null, null);
+			var tombs = new SanguineClanPanel.StartForm(raids, intensities, expert);
+			assertEquals(expert, tombs.request());
+			assertEquals(Integer.valueOf(300), new SanguineClanPanel.StartForm(raids, intensities, RaidGroupRequest.start("tombs_of_amascut_expert", 4, null, 150, true, null, null)).request().getLevel());
+			// a route with no named roles starts with no role and shows no role choice
+			var bmx = new SanguineClanPanel.StartForm(raids, intensities, RaidGroupRequest.start("the_fractured_archive", 5, "bmx", null, true, null, "none"));
+			assertEquals(RaidGroupRequest.start("the_fractured_archive", 5, "bmx", null, true, null, "none"), bmx.request());
+			// only what the raid has is asked: the raid, team size and loot, then the role, route or raid level it has
+			assertEquals(Arrays.asList(10, 8, 10, 10), Stream.of(new SanguineClanPanel.StartForm(raids, intensities, null), chambers, tombs, bmx)
+				.map(form -> form.fields().getComponentCount()).collect(Collectors.toList()));
+		});
+
+		// a setting that cannot be read is as good as none
+		when(config.lastRaidGroup()).thenReturn("{not json");
+		assertNull(raidBoard().getLastStart());
+	}
+
+	private static VarbitChanged partyStatus(int varbitId, int value)
+	{
+		var changed = new VarbitChanged();
+		changed.setVarbitId(varbitId);
+		changed.setValue(value);
+		return changed;
+	}
+
+	@Test
+	public void theGroupTheMemberLeadsClosesToJoinsWhenItsRaidBegins()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(Fixtures.raidGroup("g9", 4, ME, MATE));
+
+		// in the party but still outside, then inside another raid
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 1));
+		plugin.onChatMessage(gameMessage("You enter the Tombs of Amascut (Expert Mode)..."));
+		assertTrue(groupChanges.isEmpty());
+
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9")), groupChanges);
+		var inRaid = Fixtures.with(Fixtures.raidGroup("g9", 4, ME, MATE), "inRaid", true, "openRoles", List.of());
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, inRaid, null));
+
+		assertTrue(raidBoard().getMine().isInRaid());
+		var said = onlyChatMessage();
+		assertTrue(said, said.contains("Theatre Of Blood") && said.contains(" is in raid, joins closed."));
+
+		// a status that changes while inside is no new raid
+		onGroupsChecked.accept(Fixtures.raidGroups(inRaid));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 3));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+		assertEquals(1, groupChanges.size());
+
+		// the team's next raid moves the group's closing time on, and is not said in chat
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 1));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, inRaid, null));
+
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9"), RaidGroupRequest.raidBegan("g9")), groupChanges);
+		assertEquals(1, chatMessages().size());
+	}
+
+	@Test
+	public void aRaidThatBeginsWhileNothingCanBeSentClosesItsGroupOnceSomethingCan()
+	{
+		logInWithGroups(Fixtures.raidGroup("g9", 4, ME, MATE));
+
+		// between scenes, as on the way into a raid
+		setGameState(GameState.LOADING);
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+		assertTrue(groupChanges.isEmpty());
+		setGameState(GameState.LOGGED_IN);
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9")), groupChanges);
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g9", 4, ME, MATE), null));
+		onGroupsChecked.accept(Fixtures.raidGroups(Fixtures.raidGroup("g9", 4, ME, MATE)));
+
+		// while another change is on its way
+		plugin.raidGroupPressed(RaidGroupRequest.remove("g9", "2"));
+		plugin.onChatMessage(gameMessage("The raid has begun!"));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 1));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+		assertEquals(2, groupChanges.size());
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.DONE));
+
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9"), RaidGroupRequest.remove("g9", "2"), RaidGroupRequest.raidBegan("g9")), groupChanges);
+
+		// and not after a logout, which is the end of that raid for them
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.DONE));
+		setGameState(GameState.LOADING);
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 1));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+		setGameState(GameState.LOGIN_SCREEN);
+		setGameState(GameState.LOGGED_IN);
+		onGroupsChecked.accept(Fixtures.raidGroups(Fixtures.raidGroup("g9", 4, ME, MATE)));
+
+		assertEquals(3, groupChanges.size());
+	}
+
+	@Test
+	public void aGroupInItsRaidIsOffTheListAndNewsAgainWhenItsLeaderReopensIt()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(THEIRS);
+
+		nextCheckFinds(Fixtures.with(THEIRS, "inRaid", true, "openRoles", List.of()));
+		assertTrue(raidBoard().getOpen().isEmpty());
+		nextCheckFinds(THEIRS);
+
+		assertEquals("g1", raidBoard().getOpen().get(0).getId());
+		assertEquals(2, chatMessages().size());
+	}
+
+	@Test
+	public void aMemberTheLeaderRemovedIsToldTheyAreNoLongerInTheGroup()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(Fixtures.raidGroup("g1", 4, MATE, ME));
+
+		nextCheckFinds(THEIRS);
+
+		var said = chatMessages();
+		assertTrue(said.get(0), said.get(0).contains("you're no longer in the ") && said.get(0).contains("Theatre Of Blood") && said.get(0).contains(" group."));
+		assertTrue(raidBoard().isFree());
+	}
+
+	@Test
+	public void removingSomeoneKeepsTheGroupShownUntilTheCheckThatFollows()
+	{
+		logInWithGroups(Fixtures.raidGroup("g9", 4, ME, MATE));
+
+		plugin.raidGroupPressed(RaidGroupRequest.remove("g9", "2"));
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.DONE));
+
+		assertEquals(Arrays.asList(RaidGroupRequest.remove("g9", "2")), groupChanges);
+		assertEquals("g9", raidBoard().getMine().getId());
+	}
+
+	@Test
+	public void aTombsOfAmascutGroupClosesWhenItsLeaderEntersTheTombs()
+	{
+		logInWithGroups(Fixtures.with(Fixtures.raidGroup("g9", 4, Fixtures.raider("1", "Main One", null)),
+			"raid", "Tombs of Amascut (Expert Mode)", "metric", "tombs_of_amascut_expert", "openRoles", List.of()));
+
+		// its party status is 1 at the board and inside alike
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOA_CLIENT_PARTYSTATUS, 1));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOA_CLIENT_PARTYSTATUS, 2));
+		assertTrue(groupChanges.isEmpty());
+
+		plugin.onChatMessage(gameMessage("You enter the Tombs of Amascut (Expert Mode)..."));
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9")), groupChanges);
+	}
+
+	@Test
+	public void aFracturedArchiveGroupClosesWhenItsLeaderEntersTheArchive()
+	{
+		logInWithGroups(Fixtures.with(Fixtures.raidGroup("g9", 5, Fixtures.raider("1", "Main One", null)),
+			"raid", "The Fractured Archive", "metric", "the_fractured_archive", "openRoles", List.of()));
+
+		// its party status is 1 in the lobby and inside alike
+		plugin.onVarbitChanged(partyStatus(VarbitID.TFA_CLIENT_PARTYSTATUS, 1));
+		plugin.onVarbitChanged(partyStatus(VarbitID.TFA_CLIENT_PARTYSTATUS, 2));
+		assertTrue(groupChanges.isEmpty());
+
+		plugin.onChatMessage(gameMessage("You enter the Archive..."));
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9")), groupChanges);
+	}
+
+	@Test
+	public void aGroupTheMemberOnlyJoinedStaysOpenWhenTheyGoInside()
+	{
+		logInWithGroups(Fixtures.raidGroup("g1", 4, MATE, ME));
+
+		plugin.onVarbitChanged(partyStatus(VarbitID.TOB_CLIENT_PARTYSTATUS, 2));
+
+		assertTrue(groupChanges.isEmpty());
+	}
+
+	@Test
+	public void aChambersGroupClosesWhenTheRaidBeginsForThoseInside()
+	{
+		logInWithGroups(Fixtures.with(Fixtures.raidGroup("g9", 4, Fixtures.raider("1", "Main One", null)),
+			"raid", "Chambers Of Xeric", "metric", "chambers_of_xeric_challenge_mode", "openRoles", List.of()));
+
+		// heard in the raid's chat channel from outside it
+		beginChambers();
+		assertTrue(groupChanges.isEmpty());
+
+		when(client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON)).thenReturn(1);
+		beginChambers();
+		assertEquals(Arrays.asList(RaidGroupRequest.raidBegan("g9")), groupChanges);
+	}
+
+	@Test
+	public void aRefusedChangeSaysWhyThroughTheCheckThatFollowsItAndNoLonger()
+	{
+		logInWithGroups(THEIRS);
+
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.REFUSED, null, "That group is full"));
+
+		assertEquals("That group is full.", raidBoard().getNotice());
+		assertNull(raidBoard().getUnavailable());
+		// what was shown was out of date
+		assertEquals(2, groupChecks);
+		var full = Fixtures.raidGroup("g1", 2, MATE, THIRD);
+		onGroupsChecked.accept(Fixtures.raidGroups(full));
+		assertEquals("That group is full.", raidBoard().getNotice());
+		assertTrue(raidBoard().getOpen().isEmpty());
+
+		nextCheckFinds(full);
+		assertNull(raidBoard().getNotice());
+	}
+
+	@Test
+	public void aChangeThatGotNoAnswerSaysSoAndChecksAgain()
+	{
+		logInWithGroups(THEIRS);
+
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN));
+
+		assertEquals("No answer from the clan API. Your group may or may not have changed.", raidBoard().getNotice());
+		assertEquals(2, groupChecks);
+	}
+
+	@Test
+	public void aCheckAnsweredFromBeforeTheMembersChangeIsNotShownOverIt()
+	{
+		logInWithGroups(THEIRS);
+		after(Duration.ofMinutes(1));
+		var asked = onGroupsChecked;
+
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g1", 4, MATE, ME), null));
+		asked.accept(Fixtures.raidGroups(THEIRS));
+
+		assertEquals("g1", raidBoard().getMine().getId());
+		// and it is asked again
+		assertEquals(3, groupChecks);
+	}
+
+	@Test
+	public void aCheckAnsweredWhileTheMemberIsChangingAGroupIsNotShownEither()
+	{
+		when(config.raidGroupNotice()).thenReturn(true);
+		logInWithGroups(Fixtures.raidGroup("g1", 3, ME, MATE));
+		after(Duration.ofMinutes(1));
+
+		// the API has closed the group, and the check is answered before the change is
+		plugin.raidGroupPressed(RaidGroupRequest.leave("g1"));
+		onGroupsChecked.accept(Fixtures.raidGroups());
+
+		// so their own closing of it is not told to them as news
+		verify(chatMessageManager, never()).queue(any());
+		assertEquals("g1", raidBoard().getMine().getId());
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.DONE));
+		assertNull(raidBoard().getMine());
+		assertEquals(3, groupChecks);
+	}
+
+	@Test
+	public void aCheckAnsweredBetweenScenesIsAskedForAgain()
+	{
+		logInWithGroups();
+		after(Duration.ofMinutes(1));
+		assertEquals(2, groupChecks);
+
+		setGameState(GameState.LOADING);
+		onGroupsChecked.accept(Fixtures.raidGroups(THEIRS));
+		setGameState(GameState.LOGGED_IN);
+
+		assertEquals(3, groupChecks);
+		onGroupsChecked.accept(Fixtures.raidGroups(THEIRS));
+		assertEquals("g1", raidBoard().getOpen().get(0).getId());
+	}
+
+	@Test
+	public void aSlayerAnswerAfterACheckHadTheTokenRejectedChangesNothing()
+	{
+		logInToSlayer(null);
+		press(false);
+
+		onGroupsCheckFailed.accept(SyncFailure.UNAUTHORIZED);
+		onTaskAnswered.accept(new TaskRoll(TaskRoll.Outcome.ROLLED, Fixtures.slayer(Fixtures.task("Vorkath")), null));
+
+		var model = plugin.buildModel();
+		assertNull(model.getOverview());
+		assertTrue(model.getNotice(), model.getNotice().startsWith("Token rejected."));
+		assertFalse(model.isTaskBusy());
+	}
+
+	@Test
+	public void noCheckStartsWhileAChangeIsBeingMade()
+	{
+		logInWithGroups(THEIRS);
+
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		after(Duration.ofMinutes(1));
+
+		assertEquals(1, groupChecks);
+	}
+
+	@Test
+	public void aTokenRejectedWhileChangingAGroupDropsTheDataLikeAnyOtherRejection()
+	{
+		logInWithGroups(THEIRS);
+
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		onGroupChanged.accept(RaidGroupChange.of(RaidGroupChange.Outcome.UNAUTHORIZED));
+
+		assertNull(plugin.buildModel().getOverview());
+		assertTrue(plugin.buildModel().getNotice(), plugin.buildModel().getNotice().startsWith("Token rejected."));
+		assertEquals(1, groupChecks);
+	}
+
+	@Test
+	public void anAnswerAboutAGroupForDataSinceDroppedIsIgnored()
+	{
+		logInWithGroups(THEIRS);
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		var answer = onGroupChanged;
+
+		// the token is rejected by the download that was due
+		after(Duration.ofMinutes(30));
+		onDownloadFailed.accept(SyncFailure.UNAUTHORIZED);
+		answer.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g1", 4, MATE, ME), null));
+
+		assertNull(plugin.buildModel().getRaids());
+		assertEquals(1, groupChecks);
+	}
+
+	@Test
+	public void noGroupIsChangedWithATokenThatBelongsToNoMemberOrWhileLoggedOutOrBeforeTheGroupsAreIn()
+	{
+		logIn();
+		onDownloaded.accept(new MemberData(Fixtures.me(null), Collections.emptyList(), null, false, null, DATA.getRecords(), null, null, null, null, null));
+		onGroupsChecked.accept(Fixtures.raidGroups(THEIRS));
+		// such a token still sees the groups
+		assertEquals("g1", raidBoard().getOpen().get(0).getId());
+		assertFalse(raidBoard().isFree());
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+
+		// on an account that can join, once a download is allowed again
+		when(account.getName()).thenReturn("Alt One");
+		now = now.plus(Duration.ofMinutes(1));
+		logIn();
+		assertEquals(2, downloads);
+		onDownloaded.accept(DATA);
+		assertEquals(2, groupChecks);
+		// the groups are not in yet
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		onGroupsChecked.accept(Fixtures.raidGroups(THEIRS));
+		assertTrue(raidBoard().isFree());
+		setGameState(GameState.LOGIN_SCREEN);
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+
+		assertTrue(groupChanges.isEmpty());
+	}
+
+	private static JButton buttonWith(Container container, String text)
+	{
+		return Arrays.stream(container.getComponents())
+			.map(child -> child instanceof JButton && text.equals(((JButton) child).getText()) ? (JButton) child
+				: child instanceof Container ? buttonWith((Container) child, text) : null)
+			.filter(Objects::nonNull)
+			.findFirst()
+			.orElse(null);
+	}
+
+	@Test
+	public void aRoleFollowsTheNameWhereTheTwoDoNotFitOneRow() throws Exception
+	{
+		logInWithGroups(Fixtures.raidGroup("g1", 5, Fixtures.raider("2", "Twelve Chars", "spellbook")));
+		var model = plugin.buildModel();
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, title -> { }, () -> { }, spriteManager);
+			panel.setModel(model);
+			var tab = (MaterialTab) labelWith(panel, "Raids 1");
+			((MaterialTabGroup) tab.getParent()).select(tab);
+			assertTrue(labelWith(panel, "Twelve Chars").getText()
+				.matches("<html>Twelve Chars <font[^>]+>Standard.spellbook</font><font[^>]+>, </font><font[^>]+>leader</font>.*"));
+		});
+	}
+
+	@Test
+	public void theRaidGroupsDrawOnATabOfTheirOwnUnderTheirRaidsWithAButtonForEachWayIn() throws Exception
+	{
+		var noRoles = Fixtures.with(Fixtures.raidGroup("g2", 3, Fixtures.raider("3", "Third One", null)), "raid", "Chambers Of Xeric", "metric", "chambers_of_xeric", "openRoles", List.of());
+		logInWithGroups(Fixtures.with(THEIRS, "openRoles", Fixtures.raidRoles("range", "any")), noRoles);
+		var open = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("Raids: Theatre Of Blood");
+		var shut = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("");
+		plugin.raidGroupPressed(RaidGroupRequest.join("g1", "range"));
+		var sending = plugin.buildModel();
+		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g1", 4, MATE, ME), null));
+		var joined = plugin.buildModel();
+		var pressed = new ArrayList<RaidGroupRequest>();
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, pressed::add, title -> { }, () -> { }, spriteManager);
+			panel.setModel(open);
+			// the tab says how many there are, and they are not on the Clan tab
+			assertNull(labelWith(panel, "Team Mate"));
+			var tab = (MaterialTab) labelWith(panel, "Raids 2");
+			((MaterialTabGroup) tab.getParent()).select(tab);
+			assertNotNull(labelWith(panel, "Theatre Of Blood (1)"));
+			assertNotNull(labelWith(panel, "Chambers Of Xeric (1)"));
+			// the leader's mark follows the name in its own tone, and the role stands apart on the same row
+			var name = labelWith(panel, "Team Mate");
+			assertTrue(name.getText().matches("<html>Team Mate <font[^>]+>leader</font>.*"));
+			assertEquals("North freeze", labelWith(name.getParent(), "North").getText());
+			// what the team agreed is in tags, not a sentence
+			assertTrue(labelWith(panel, "Split").getText().matches("<html><span[^>]+>&nbsp;Split&nbsp;</span></html>"));
+			assertNotNull(labelWith(panel, "Join as"));
+			assertNull(buttonWith(panel, "North freeze"));
+			assertNull(labelWith(panel, "You're in this group"));
+			buttonWith(panel, "Range").doClick();
+			buttonWith(panel, "Any role").doClick();
+			// a raid without roles has the one button
+			buttonWith(panel, "Join").doClick();
+			assertTrue(buttonWith(panel, "Start a group").isEnabled());
+
+			panel.setModel(sending);
+			assertFalse(buttonWith(panel, "Range").isEnabled());
+			assertFalse(buttonWith(panel, "Join (sending...)").isEnabled());
+			assertFalse(buttonWith(panel, "Start a group (sending...)").isEnabled());
+
+			// in a group there is none to join or start, only theirs to leave
+			panel.setModel(joined);
+			assertNotNull(labelWith(panel, "You're in this group"));
+			assertNull(buttonWith(panel, "Join"));
+			assertNull(buttonWith(panel, "Start a group"));
+			buttonWith(panel, "Leave").doClick();
+
+			// a raid's section shuts under its heading, and the other raid's stays open
+			panel.setModel(shut);
+			assertNotNull(labelWith(panel, "Theatre Of Blood (1)"));
+			assertNull(buttonWith(panel, "Range"));
+			assertNotNull(buttonWith(panel, "Join"));
+
+			// with the raid finder off the tab goes, and the Clan tab shows in its place
+			panel.setModel(PanelModel.builder().build());
+			assertNull(tab.getParent());
+			assertNull(labelWith(panel, "Chambers Of Xeric (1)"));
+			assertNotNull(labelWith(panel, "show here once downloaded"));
+		});
+
+		assertEquals(Arrays.asList(RaidGroupRequest.join("g1", "range"), RaidGroupRequest.join("g1", "any"), RaidGroupRequest.join("g2", null),
+			RaidGroupRequest.leave("g1")), pressed);
+	}
+
+	@Test
+	public void aGroupWithOneWayInHasTheOneJoinButtonWhichSendsThatRole() throws Exception
+	{
+		// the route's freezer is found, so the rest of the team joins with no role
+		logInWithGroups(Fixtures.with(Fixtures.raidGroup("g3", 5, Fixtures.raider("2", "Team Mate", "freeze")),
+			"raid", "The Fractured Archive", "metric", "the_fractured_archive", "route", Fixtures.rightRoute(), "openRoles", Fixtures.raidRoles("none")));
+		var model = plugin.buildModel();
+		var pressed = new ArrayList<RaidGroupRequest>();
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, pressed::add, title -> { }, () -> { }, spriteManager);
+			panel.setModel(model);
+			var tab = (MaterialTab) labelWith(panel, "Raids 1");
+			((MaterialTabGroup) tab.getParent()).select(tab);
+			assertNull(labelWith(panel, "Join as"));
+			assertNull(buttonWith(panel, "No role"));
+			buttonWith(panel, "Join").doClick();
+		});
+
+		assertEquals(List.of(RaidGroupRequest.join("g3", "none")), pressed);
+	}
+
+	@Test
+	public void theLeaderCanRemoveSomeoneAndCloseTheirGroupAndReopenItOnceItIsInItsRaid() throws Exception
+	{
+		logInWithGroups(Fixtures.raidGroup("g9", 4, ME, MATE));
+		var led = plugin.buildModel();
+		nextCheckFinds(Fixtures.with(Fixtures.raidGroup("g9", 4, ME, MATE), "inRaid", true, "openRoles", List.of()));
+		var ledInRaid = plugin.buildModel();
+		nextCheckFinds(Fixtures.with(Fixtures.raidGroup("g9", 4, MATE, ME), "inRaid", true, "openRoles", List.of()));
+		var joinedInRaid = plugin.buildModel();
+		var pressed = new ArrayList<RaidGroupRequest>();
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, pressed::add, title -> { }, () -> { }, spriteManager);
+			panel.setModel(led);
+			var tab = (MaterialTab) labelWith(panel, "Raids 1");
+			((MaterialTabGroup) tab.getParent()).select(tab);
+			// the other two ask first, so they are only looked for
+			assertNotNull(buttonWith(panel, "Remove a member"));
+			assertNotNull(buttonWith(panel, "Close group"));
+			assertNull(buttonWith(panel, "Reopen"));
+
+			panel.setModel(ledInRaid);
+			buttonWith(panel, "Reopen").doClick();
+
+			// someone who only joined can leave, and nothing else
+			panel.setModel(joinedInRaid);
+			assertNull(buttonWith(panel, "Reopen"));
+			assertNull(buttonWith(panel, "Remove a member"));
+			assertNotNull(buttonWith(panel, "Leave"));
+		});
+
+		assertEquals(List.of(RaidGroupRequest.reopen("g9")), pressed);
 	}
 }

@@ -10,6 +10,7 @@ import com.sanguine.api.ApiMe;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiMonthlyLeaderboard;
 import com.sanguine.api.ApiPointChange;
+import com.sanguine.api.ApiRaidGroups;
 import com.sanguine.api.ApiRaids;
 import com.sanguine.api.ApiRank;
 import com.sanguine.api.ApiRosterCheck;
@@ -22,7 +23,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 final class Fixtures
 {
@@ -131,6 +134,61 @@ final class Fixtures
 	static ApiRaids raids(int raids, ApiRaids.Partner... partners)
 	{
 		return new ApiRaids(raids, Arrays.asList(partners), "https://discord.com/channels/9/40");
+	}
+
+	private static final Map<String, String> RAID_ROLE_LABELS = Map.of(
+		"melee", "Melee", "range", "Range", "freeze", "Freeze", "nfrz", "North freeze", "sfrz", "South freeze", "spellbook", "Standard spellbook",
+		"any", "Any role", "none", "No role");
+
+	/** Raid group roles by the API's ids for them, labelled as the API labels them. */
+	static List<ApiRaidGroups.Role> raidRoles(String... ids)
+	{
+		return Arrays.stream(ids).map(id -> new ApiRaidGroups.Role(id, RAID_ROLE_LABELS.get(id))).collect(Collectors.toList());
+	}
+
+	/** The Fractured Archive's route down its right side, which names a freezer. */
+	static ApiRaidGroups.Route rightRoute()
+	{
+		return new ApiRaidGroups.Route("right", "Full right", "Bork, Dreadnoth, Xarth", raidRoles("freeze", "none"));
+	}
+
+	/** Someone in a raid group. @param role null in a team without roles */
+	static ApiRaidGroups.Member raider(String discordId, String rsn, String role)
+	{
+		return new ApiRaidGroups.Member(discordId, rsn, role == null ? null : raidRoles(role).get(0), false, false);
+	}
+
+	/**
+	 * A Theatre of Blood group with split loot that closes at 12:30. Its first member leads it, and
+	 * the one with Discord id 1 is the token's owner. With room it has every role of a team of four open.
+	 */
+	static ApiRaidGroups.Group raidGroup(String id, int size, ApiRaidGroups.Member... members)
+	{
+		var marked = IntStream.range(0, members.length)
+			.mapToObj(place -> new ApiRaidGroups.Member(members[place].getDiscordId(), members[place].getRsn(), members[place].getRole(),
+				place == 0, "1".equals(members[place].getDiscordId())))
+			.collect(Collectors.toList());
+		return new ApiRaidGroups.Group(id, "Theatre Of Blood", "theatre_of_blood", size, size - members.length, null, null, null, true, "2026-12-07T12:30:00.000Z", false, marked,
+			members.length < size ? raidRoles("melee", "range", "nfrz", "sfrz", "any") : List.of(), List.of());
+	}
+
+	/**
+	 * The raid finder with these groups open, taking the Theatre of Blood, without roles and for any
+	 * size the Chambers of Xeric, by route the Fractured Archive, and by raid level the Tombs of Amascut's Expert Mode.
+	 */
+	static ApiRaidGroups raidGroups(ApiRaidGroups.Group... groups)
+	{
+		return new ApiRaidGroups(Arrays.asList(groups), List.of(
+			new ApiRaidGroups.Raid("theatre_of_blood", "Theatre Of Blood", 5, false, Map.of(
+				3, raidRoles("melee", "range", "freeze", "any"),
+				4, raidRoles("melee", "range", "nfrz", "sfrz", "any"),
+				5, raidRoles("melee", "range", "nfrz", "sfrz", "any")), List.of(), null),
+			new ApiRaidGroups.Raid("chambers_of_xeric", "Chambers Of Xeric", 10, true, Map.of(), List.of(), null),
+			new ApiRaidGroups.Raid("the_fractured_archive", "The Fractured Archive", 8, false, Map.of(), List.of(
+				new ApiRaidGroups.Route("left", "Full left", "Ezekiel, Moia, the Dagon'hai", raidRoles("spellbook", "none")), rightRoute(),
+				new ApiRaidGroups.Route("bmx", "BMX", "Bork, Moia, Xarth", raidRoles("none"))), null),
+			new ApiRaidGroups.Raid("tombs_of_amascut_expert", "Tombs of Amascut (Expert Mode)", 8, false, Map.of(), List.of(), new ApiRaidGroups.Levels(300, 600, 5))),
+			List.of(new ApiRaidGroups.Intensity("learner", "Learner"), new ApiRaidGroups.Intensity("chill", "Chill"), new ApiRaidGroups.Intensity("efficient", "Efficient")));
 	}
 
 	static ApiMonthlyLeaderboard monthly(ApiMonthlyLeaderboard.Standing... standings)

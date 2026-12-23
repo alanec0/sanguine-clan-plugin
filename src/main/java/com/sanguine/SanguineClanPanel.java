@@ -1,15 +1,19 @@
 package com.sanguine;
 
 import com.sanguine.api.ApiApprovalQueue;
+import com.sanguine.api.ApiRaidGroups;
+import com.sanguine.api.RaidGroupRequest;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
+import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -17,18 +21,26 @@ import java.awt.image.BufferedImage;
 import java.text.ParseException;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingConstants;
+import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
+import javax.swing.border.MatteBorder;
 import javax.swing.plaf.basic.BasicHTML;
 import javax.swing.text.View;
 import net.runelite.client.game.SpriteManager;
@@ -40,6 +52,7 @@ import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.ui.components.ProgressBar;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
 import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.LinkBrowser;
 
 class SanguineClanPanel extends PluginPanel
@@ -57,9 +70,26 @@ class SanguineClanPanel extends PluginPanel
 	private static final ImageIcon SHUT = arrow(false, ColorScheme.LIGHT_GRAY_COLOR);
 	private static final ImageIcon SHUT_HOVER = arrow(false, Color.WHITE);
 	private static final int BLOCK_PADDING = 8;
+	private static final int BLOCK_EDGE = 7;
+	/** The bar down the left of the raid group the member is in. */
+	private static final int OWN_BAR = 3;
+	// the band behind a raid group's name and count, which sets one group apart from the next
+	private static final Color BAND = ColorScheme.DARKER_GRAY_COLOR.darker();
+	private static final int BAND_EDGE = 5;
+	/** The ground behind each of a raid group's tags, which sets them apart from the lines of text under them. */
+	private static final Color TAG = DIM_SANGUINE_RED;
 	private static final int ICON_GAP = 8;
 	/** No boss, raid or skill sprite is wider. */
 	private static final int SPRITE_WIDTH = 25;
+	/** The padding either side of a tab's name. A tab's own 10 is too wide for four tabs, two of them with counts. */
+	private static final int TAB_PADDING = 5;
+	private static final int BUTTON_GAP = 4;
+	/** Less than a button's own, so two role buttons with their sprites fit side by side. */
+	private static final Insets ROLE_BUTTON_MARGIN = new Insets(2, 2, 2, 2);
+	/** The width and height of the sprite before a line, about as tall as its text. */
+	private static final int LINE_SPRITE = 16;
+	/** Stands in for a sprite that has not arrived yet, or that a line lacks, so nothing shifts when one does. */
+	private static final ImageIcon NO_LINE_SPRITE = new ImageIcon(new BufferedImage(LINE_SPRITE, LINE_SPRITE, BufferedImage.TYPE_INT_ARGB));
 	private static final int CONTENT_WIDTH = PANEL_WIDTH - 2 * BORDER;
 	private static final int BLOCK_WIDTH = CONTENT_WIDTH - 2 * BLOCK_PADDING;
 	/** The API acts on no roster older than this. */
@@ -71,6 +101,7 @@ class SanguineClanPanel extends PluginPanel
 	private final IconTextField lookupField = new IconTextField();
 	private final JPanel header;
 	private final JPanel clan = tabContent();
+	private final JPanel raids = tabContent();
 	private final JPanel history = tabContent();
 	private final JPanel now = tabContent();
 	private final JPanel ranks = tabContent();
@@ -78,6 +109,7 @@ class SanguineClanPanel extends PluginPanel
 	// what every member sees, and the staff tools, whose tab only staff are given
 	private final MaterialTabGroup views;
 	private final MaterialTab clanTab;
+	private final MaterialTab raidsTab;
 	private final MaterialTab staffTab;
 	private final MaterialTabGroup staffTabs;
 	private final MaterialTab nowTab;
@@ -85,6 +117,7 @@ class SanguineClanPanel extends PluginPanel
 	private final MaterialTab rosterTab;
 	private final Consumer<MemberOverview.TaskAction> onTask;
 	private final Consumer<MemberOverview.SkipOrder> onBuySkips;
+	private final Consumer<RaidGroupRequest> onRaidGroup;
 	private final Consumer<String> onCollapse;
 	private final Runnable onClosed;
 	private final SpriteManager spriteManager;
@@ -96,14 +129,17 @@ class SanguineClanPanel extends PluginPanel
 	 * @param onLookup receives the name entered in the lookup field; empty when it is cleared
 	 * @param onTask receives the task action once the member has pressed and confirmed it
 	 * @param onBuySkips receives a skip purchase once the member has chosen how many and confirmed it
+	 * @param onRaidGroup receives a change to a raid group once the member has pressed its button
 	 * @param onCollapse receives the title of a section of the member view whose header was clicked
 	 */
 	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask,
-		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<String> onCollapse, Runnable onClosed, SpriteManager spriteManager)
+		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<RaidGroupRequest> onRaidGroup, Consumer<String> onCollapse, Runnable onClosed,
+		SpriteManager spriteManager)
 	{
 		this.onClosed = onClosed;
 		this.onTask = onTask;
 		this.onBuySkips = onBuySkips;
+		this.onRaidGroup = onRaidGroup;
 		this.onCollapse = onCollapse;
 		this.spriteManager = spriteManager;
 		setLayout(new BorderLayout(0, 8));
@@ -156,7 +192,7 @@ class SanguineClanPanel extends PluginPanel
 		staffHeader.add(uploadLabel);
 		var staffDisplay = display();
 		staffTabs = new MaterialTabGroup(staffDisplay);
-		// no gap between the tabs, here and above: three titles with their counts only just fit the panel
+		// no gap between the tabs, here and above: the titles with their counts only just fit the panel
 		staffTabs.setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
 		staffHeader.add(staffTabs);
 		var staff = new JPanel(new BorderLayout(0, 8));
@@ -165,6 +201,7 @@ class SanguineClanPanel extends PluginPanel
 		staff.add(staffDisplay, BorderLayout.CENTER);
 
 		clanTab = tab(views, "Clan", clan);
+		raidsTab = tab(views, "Raids", raids);
 		tab(views, "History", history);
 		staffTab = tab(views, "Staff", staff);
 		nowTab = tab(staffTabs, "Now", now);
@@ -188,7 +225,24 @@ class SanguineClanPanel extends PluginPanel
 
 	private static MaterialTab tab(MaterialTabGroup group, String name, JPanel content)
 	{
-		var tab = new MaterialTab(name, group, content);
+		var tab = new MaterialTab(name, group, content)
+		{
+			@Override
+			public Insets getInsets()
+			{
+				return getInsets(new Insets(0, 0, 0, 0));
+			}
+
+			// a tab sets its border again each time it is chosen, so the padding is narrowed here
+			@Override
+			public Insets getInsets(Insets insets)
+			{
+				var own = super.getInsets(insets);
+				own.left = TAB_PADDING;
+				own.right = TAB_PADDING;
+				return own;
+			}
+		};
 		tab.setFont(FontManager.getRunescapeSmallFont());
 		group.addTab(tab);
 		return tab;
@@ -242,6 +296,22 @@ class SanguineClanPanel extends PluginPanel
 		}
 		setHistory(overview, model.getCollapsed());
 
+		var board = model.getRaids();
+		setRaids(board, model.getCollapsed());
+		if (board == null)
+		{
+			leave(raidsTab);
+		}
+		else
+		{
+			if (raidsTab.getParent() == null)
+			{
+				// after the Clan tab
+				views.add(raidsTab, 1);
+			}
+			raidsTab.setText(tabTitle("Raids", board.shown()));
+		}
+
 		if (model.isStaff())
 		{
 			views.add(staffTab);
@@ -249,14 +319,20 @@ class SanguineClanPanel extends PluginPanel
 		}
 		else
 		{
-			views.remove(staffTab);
-			if (staffTab.isSelected())
-			{
-				views.select(clanTab);
-			}
+			leave(staffTab);
 		}
 		revalidate();
 		repaint();
+	}
+
+	/** Takes a tab away, showing the Clan tab in its place if it was the one open. */
+	private void leave(MaterialTab tab)
+	{
+		views.remove(tab);
+		if (tab.isSelected())
+		{
+			views.select(clanTab);
+		}
 	}
 
 	private void addOverview(MemberOverview overview, PanelModel model)
@@ -330,6 +406,415 @@ class SanguineClanPanel extends PluginPanel
 		}
 	}
 
+	/**
+	 * The raid finder's tab: the member's own group, or the button that starts one, then the groups
+	 * with room, each raid's in a section of its own.
+	 *
+	 * @param board null hides the tab
+	 */
+	private void setRaids(RaidBoard board, Set<String> collapsed)
+	{
+		raids.removeAll();
+		if (board == null)
+		{
+			return;
+		}
+		if (board.getNote() != null)
+		{
+			raids.add(wrapped(board.getNote(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			return;
+		}
+		if (board.getNotice() != null)
+		{
+			raids.add(wrapped(board.getNotice(), ColorScheme.BRAND_ORANGE, CONTENT_WIDTH));
+		}
+		var mine = board.getMine();
+		if (mine != null)
+		{
+			raids.add(raidCard(mine, List.of(ownButtons(mine, board.getUnavailable())), true));
+		}
+		else if (board.isFree() && !board.getRaids().isEmpty())
+		{
+			raids.add(startButton(board));
+		}
+		board.sections().forEach(section ->
+		{
+			if (!open(raids, "Raids: " + section.getRaid(), header(section.getRaid(), section.getGroups().size()), collapsed))
+			{
+				return;
+			}
+			section.getGroups().forEach(joinable ->
+				raids.add(raidCard(joinable, board.isFree() ? joinButtons(joinable, board.getUnavailable()) : List.of(), false)));
+		});
+		if (board.shown() == 0)
+		{
+			raids.add(wrapped("No open groups.", ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+		}
+	}
+
+	/**
+	 * A raid group: its raid and how full it is in a darker band, over who is in it and what the
+	 * member can do about it.
+	 *
+	 * @param own whether the member is in it: a green bar down its left edge marks it
+	 */
+	private JPanel raidCard(RaidBoard.Listing group, List<JComponent> actions, boolean own)
+	{
+		// the bar takes its width from the padding, so the content stays as wide as any other group's
+		var left = own ? BLOCK_PADDING - OWN_BAR : BLOCK_PADDING;
+		var count = line(group.getFilled(), Color.WHITE);
+		var sprite = group.getSprite();
+		var raid = wrapped(group.getRaid(), Color.WHITE,
+			BLOCK_WIDTH - ICON_GAP - count.getPreferredSize().width - (sprite == null ? 0 : SPRITE_WIDTH + ICON_GAP));
+		if (sprite != null)
+		{
+			raid.setIconTextGap(ICON_GAP);
+			spriteManager.addSpriteTo(raid, sprite, 0);
+		}
+		var band = new JPanel(new BorderLayout(ICON_GAP, 0));
+		band.setBackground(BAND);
+		band.setBorder(new EmptyBorder(BAND_EDGE, left, BAND_EDGE, BLOCK_PADDING));
+		band.add(raid, BorderLayout.CENTER);
+		band.add(count, BorderLayout.EAST);
+
+		var body = block();
+		body.setBorder(new EmptyBorder(BLOCK_EDGE, left, BLOCK_EDGE, BLOCK_PADDING));
+		var tags = tags(group.getTags());
+		tags.setToolTipText(group.getTagTip());
+		body.add(tags);
+		group.getDetails().forEach(detail -> body.add(line(detail)));
+		group.getMembers().forEach(member -> body.add(raider(member)));
+		group.getNotes().forEach(note -> body.add(line(note)));
+		actions.forEach(body::add);
+
+		var card = new JPanel(new BorderLayout());
+		card.setBorder(own ? new MatteBorder(0, OWN_BAR, 0, 0, ColorScheme.PROGRESS_COMPLETE_COLOR) : null);
+		card.add(band, BorderLayout.NORTH);
+		card.add(body, BorderLayout.CENTER);
+		return card;
+	}
+
+	/** A raid group's tags side by side, each on a ground of its own, onto a second row when one is not enough. */
+	private static JLabel tags(List<String> tags)
+	{
+		var label = new JLabel();
+		label.setFont(FontManager.getRunescapeSmallFont());
+		label.setForeground(Color.WHITE);
+		setHtml(label, tags.stream()
+			// with spaces that do not break, a tag moves to the next row whole
+			.map(tag -> String.format("<span style='background-color:#%06x'>&nbsp;%s&nbsp;</span>", TAG.getRGB() & 0xFFFFFF, escaped(tag.replace(' ', '\u00a0'))))
+			.collect(Collectors.joining(" ", "<html>", "</html>")), BLOCK_WIDTH);
+		return label;
+	}
+
+	/**
+	 * Someone in a raid group: their name at one edge of the card and their role at the other, so
+	 * the names read down one side and the roles down the other. The role follows the name
+	 * instead where the two do not fit one line.
+	 */
+	private JComponent raider(RaidBoard.Raider raider)
+	{
+		var name = raider.getName();
+		if (raider.getRole() == null)
+		{
+			return line(name);
+		}
+		var role = line(raider.getRole(), ColorScheme.LIGHT_GRAY_COLOR);
+		var said = name.getText() + name.getAsides().stream().map(aside -> " " + aside.getText()).collect(Collectors.joining());
+		var taken = (name.getSprite() == null ? 0 : LINE_SPRITE + ICON_GAP) + role.getFontMetrics(role.getFont()).stringWidth(said)
+			+ ICON_GAP + role.getPreferredSize().width;
+		if (taken > BLOCK_WIDTH)
+		{
+			return line(new MemberOverview.Line(name.getText(), name.getTone(), name.getSprite(),
+				Stream.concat(Stream.of(new MemberOverview.Aside(raider.getRole(), MemberOverview.Tone.PLAIN)), name.getAsides().stream())
+					.collect(Collectors.toUnmodifiableList())));
+		}
+		var row = new JPanel(new BorderLayout(ICON_GAP, 0));
+		row.setOpaque(false);
+		row.add(line(name), BorderLayout.CENTER);
+		row.add(role, BorderLayout.EAST);
+		return row;
+	}
+
+	/** What a raid group button says: its action, with the reason it is disabled when it is. */
+	private static String raidLabel(String action, String unavailable)
+	{
+		return unavailable == null ? action : action + " (" + unavailable + ")";
+	}
+
+	/** Opens the Start dialog. Nothing is sent until it is confirmed. */
+	private JButton startButton(RaidBoard board)
+	{
+		var button = new JButton(raidLabel("Start a group", board.getUnavailable()));
+		enableAction(button, board.getUnavailable() == null);
+		button.setToolTipText("Also posted in the clan Discord.");
+		button.addActionListener(e ->
+		{
+			var form = new StartForm(board.getRaids(), board.getIntensities(), board.getLastStart());
+			if (JOptionPane.showConfirmDialog(this, form.fields(), "Start a raid group", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION)
+			{
+				onRaidGroup.accept(form.request());
+			}
+		});
+		return button;
+	}
+
+	/**
+	 * The Start dialog's choices for a new raid group. Each depends on the ones above it: the sizes,
+	 * routes and raid levels on the raid, the roles on the route or the team size. A choice the raid
+	 * does not have is not shown.
+	 */
+	static final class StartForm
+	{
+		private final JPanel form = new JPanel(new GridLayout(0, 2, 6, 4));
+		private final JComboBox<RaidBoard.RaidChoice> raid;
+		private final JComboBox<RaidBoard.Size> size = new JComboBox<>();
+		private final JComboBox<ApiRaidGroups.Route> route = new JComboBox<>();
+		private final JSpinner level = new JSpinner();
+		private final JComboBox<String> loot = new JComboBox<>(new String[]{"Split", "Free for all"});
+		private final JComboBox<ApiRaidGroups.Intensity> intensity;
+		private final JComboBox<ApiRaidGroups.Role> role = new JComboBox<>();
+
+		/**
+		 * @param intensities the one for no intensity first
+		 * @param last the group the member last started, to open on its choices; null for the defaults
+		 */
+		StartForm(List<RaidBoard.RaidChoice> raids, List<ApiRaidGroups.Intensity> intensities, RaidGroupRequest last)
+		{
+			raid = new JComboBox<>(raids.toArray(new RaidBoard.RaidChoice[0]));
+			intensity = new JComboBox<>(intensities.toArray(new ApiRaidGroups.Intensity[0]));
+			raid.addActionListener(change -> fitRaid());
+			size.addActionListener(change -> fitRoles());
+			route.addActionListener(change -> fitRoles());
+			fitRaid();
+			raids.stream()
+				.filter(choice -> last != null && choice.getMetric().equals(last.getMetric()))
+				.findFirst()
+				.ifPresent(chosen -> choose(chosen, intensities, last));
+		}
+
+		private RaidBoard.RaidChoice chosenRaid()
+		{
+			return (RaidBoard.RaidChoice) raid.getSelectedItem();
+		}
+
+		/** The team's roles: its route's, or without a route its size's. */
+		private List<ApiRaidGroups.Role> roles()
+		{
+			return chosenRaid().roles((RaidBoard.Size) size.getSelectedItem(), (ApiRaidGroups.Route) route.getSelectedItem());
+		}
+
+		private void fitRaid()
+		{
+			var chosen = chosenRaid();
+			size.setModel(new DefaultComboBoxModel<>(chosen.getSizes().toArray(new RaidBoard.Size[0])));
+			size.setSelectedItem(chosen.usualSize());
+			// the first is the one for no route
+			route.setModel(new DefaultComboBoxModel<>(chosen.getRoutes().toArray(new ApiRaidGroups.Route[0])));
+			var levels = chosen.getLevels();
+			if (levels != null)
+			{
+				level.setModel(new SpinnerNumberModel(levels.getMin(), levels.getMin(), levels.getMax(), levels.getStep()));
+			}
+			fitRoles();
+		}
+
+		private void fitRoles()
+		{
+			var roles = roles();
+			role.setModel(new DefaultComboBoxModel<>(roles.toArray(new ApiRaidGroups.Role[0])));
+			// the last is the one for any role, or for no role
+			role.setSelectedIndex(roles.size() - 1);
+			showRows();
+		}
+
+		/** Lays out the rows this raid and team have, and resizes the dialog to fit them when it is showing. */
+		private void showRows()
+		{
+			// rebuilding the rows removes and re-adds the box in use, so its keyboard focus is given back below
+			var focused = Stream.of(raid, size, route).filter(JComponent::isFocusOwner).findFirst();
+			form.removeAll();
+			row("Raid", raid);
+			row("Team size", size);
+			if (route.getItemCount() > 0)
+			{
+				row("Route", route);
+			}
+			if (chosenRaid().getLevels() != null)
+			{
+				row("Raid level", level);
+			}
+			row("Loot", loot);
+			// optional, so it is offered only when the API lists some
+			if (intensity.getItemCount() > 1)
+			{
+				row("Intensity", intensity);
+			}
+			// a route with no named roles offers only "No role", so there is nothing to choose
+			if (role.getItemCount() > 1)
+			{
+				row("Your role", role);
+			}
+			form.revalidate();
+			Optional.ofNullable(SwingUtilities.getWindowAncestor(form)).ifPresent(Window::pack);
+			focused.ifPresent(JComponent::requestFocusInWindow);
+		}
+
+		private void row(String name, JComponent choice)
+		{
+			form.add(new JLabel(name));
+			form.add(choice);
+		}
+
+		/** The raid level chosen, rounded down to one of the raid's steps; null in a raid without levels. */
+		private Integer level()
+		{
+			var levels = chosenRaid().getLevels();
+			if (levels == null)
+			{
+				return null;
+			}
+			// if the typed level is invalid, the spinner keeps its last valid one
+			committed(level);
+			var chosen = (Integer) level.getValue();
+			return chosen - (chosen - levels.getMin()) % levels.getStep();
+		}
+
+		/** Selects the choices of an earlier group. Any the raid no longer offers keep their default: a combo box ignores an item it does not have. */
+		private void choose(RaidBoard.RaidChoice chosen, List<ApiRaidGroups.Intensity> intensities, RaidGroupRequest last)
+		{
+			raid.setSelectedItem(chosen);
+			size.setSelectedItem(new RaidBoard.Size(last.getSize()));
+			chosen.getRoutes().stream().filter(known -> Objects.equals(known.getId(), last.getRoute())).findFirst().ifPresent(route::setSelectedItem);
+			Optional.ofNullable(chosen.getLevels())
+				.filter(levels -> last.getLevel() != null && last.getLevel() >= levels.getMin() && last.getLevel() <= levels.getMax())
+				.ifPresent(levels -> level.setValue(last.getLevel()));
+			loot.setSelectedIndex(last.isSplit() ? 0 : 1);
+			intensities.stream().filter(known -> Objects.equals(known.getId(), last.getIntensity())).findFirst().ifPresent(intensity::setSelectedItem);
+			roles().stream().filter(known -> known.getId().equals(last.getRole())).findFirst().ifPresent(role::setSelectedItem);
+		}
+
+		JPanel fields()
+		{
+			return form;
+		}
+
+		RaidGroupRequest request()
+		{
+			var chosenRoute = (ApiRaidGroups.Route) route.getSelectedItem();
+			var chosenRole = (ApiRaidGroups.Role) role.getSelectedItem();
+			return RaidGroupRequest.start(chosenRaid().getMetric(), ((RaidBoard.Size) size.getSelectedItem()).getMembers(),
+				chosenRoute == null ? null : chosenRoute.getId(), level(), loot.getSelectedIndex() == 0,
+				((ApiRaidGroups.Intensity) intensity.getSelectedItem()).getId(), chosenRole == null ? null : chosenRole.getId());
+		}
+	}
+
+	/**
+	 * A Join button for each role the group has open. With one way in (a team without roles, or a
+	 * route whose named roles are taken) there is a single button that says just Join.
+	 */
+	private List<JComponent> joinButtons(RaidBoard.Listing group, String unavailable)
+	{
+		if (group.getRoles().size() <= 1)
+		{
+			var role = group.getRoles().stream().findFirst().map(ApiRaidGroups.Role::getId).orElse(null);
+			return List.of(joinButton(raidLabel("Join", unavailable), group.getId(), role, unavailable));
+		}
+		var roles = group.getRoles().stream()
+			.map(role -> roleButton(group.getId(), role, unavailable))
+			.collect(Collectors.toUnmodifiableList());
+		// two to a row while every label fits in half the width
+		var beside = roles.stream().allMatch(button -> button.getPreferredSize().width <= (BLOCK_WIDTH - BUTTON_GAP) / 2);
+		var buttons = new JPanel(new GridLayout(0, beside ? 2 : 1, BUTTON_GAP, BUTTON_GAP));
+		buttons.setOpaque(false);
+		roles.forEach(buttons::add);
+		return List.of(line(raidLabel("Join as", unavailable), ColorScheme.LIGHT_GRAY_COLOR), buttons);
+	}
+
+	/** @param role null in a team without roles */
+	private JButton joinButton(String label, String groupId, String role, String unavailable)
+	{
+		var button = groupButton(label, unavailable);
+		button.addActionListener(e -> onRaidGroup.accept(RaidGroupRequest.join(groupId, role)));
+		return button;
+	}
+
+	/** A Join button for one role: its name in small type, after its sprite when it has one. */
+	private JButton roleButton(String groupId, ApiRaidGroups.Role role, String unavailable)
+	{
+		var button = joinButton(role.getLabel(), groupId, role.getId(), unavailable);
+		button.setFont(FontManager.getRunescapeSmallFont());
+		button.setMargin(ROLE_BUTTON_MARGIN);
+		var sprite = RaidBoard.roleSprite(role);
+		if (sprite != null)
+		{
+			button.setIcon(NO_LINE_SPRITE);
+			lineSprite(sprite, button::setIcon);
+		}
+		return button;
+	}
+
+	/** A button on a raid group, in the plain grey: only the one that starts a group has the clan's red. */
+	private static JButton groupButton(String label, String unavailable)
+	{
+		var button = new JButton(label);
+		button.setFocusable(false);
+		button.setEnabled(unavailable == null);
+		return button;
+	}
+
+	/**
+	 * What the member can do with their own group. Its leader can reopen it once its raid has begun,
+	 * remove someone and close it; anyone else can leave.
+	 */
+	private JComponent ownButtons(RaidBoard.Listing group, String unavailable)
+	{
+		var buttons = new JPanel(new GridLayout(0, 1, BUTTON_GAP, BUTTON_GAP));
+		buttons.setOpaque(false);
+		if (group.isLed() && group.isInRaid())
+		{
+			var reopen = groupButton(raidLabel("Reopen", unavailable), unavailable);
+			reopen.addActionListener(e -> onRaidGroup.accept(RaidGroupRequest.reopen(group.getId())));
+			buttons.add(reopen);
+		}
+		if (!group.getOthers().isEmpty())
+		{
+			buttons.add(removeButton(group, unavailable));
+		}
+		buttons.add(leaveButton(group, unavailable));
+		return buttons;
+	}
+
+	private JButton removeButton(RaidBoard.Listing group, String unavailable)
+	{
+		var button = groupButton(raidLabel("Remove a member", unavailable), unavailable);
+		button.addActionListener(e ->
+		{
+			var member = new JComboBox<>(group.getOthers().stream().map(ApiRaidGroups.Member::getRsn).toArray(String[]::new));
+			if (JOptionPane.showConfirmDialog(this, member, "Remove from the group", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION)
+			{
+				onRaidGroup.accept(RaidGroupRequest.remove(group.getId(), group.getOthers().get(member.getSelectedIndex()).getDiscordId()));
+			}
+		});
+		return button;
+	}
+
+	/** Asks for confirmation first when the member leads the group, since their leaving closes it. */
+	private JButton leaveButton(RaidBoard.Listing group, String unavailable)
+	{
+		var action = group.isLed() ? "Close group" : "Leave";
+		var button = groupButton(raidLabel(action, unavailable), unavailable);
+		button.addActionListener(e ->
+		{
+			if (!group.isLed() || JOptionPane.showConfirmDialog(this, "Close it for everyone?", action,
+				JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION)
+			{
+				onRaidGroup.accept(RaidGroupRequest.leave(group.getId()));
+			}
+		});
+		return button;
+	}
+
 	private void setHistory(MemberOverview overview, Set<String> collapsed)
 	{
 		history.removeAll();
@@ -346,12 +831,12 @@ class SanguineClanPanel extends PluginPanel
 		{
 			history.add(post(overview.getLeaderboard()));
 		}
-		var raids = overview.getRaids();
-		if (raids != null && open(history, "Raided with", header("Raided with"), collapsed))
+		var raided = overview.getRaids();
+		if (raided != null && open(history, "Raided with", header("Raided with"), collapsed))
 		{
-			history.add(wrapped(raids.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
-			history.add(post(raids.getSubmit()));
-			raids.getPartners().forEach(partner -> history.add(post(partner)));
+			history.add(wrapped(raided.getSummary(), ColorScheme.LIGHT_GRAY_COLOR, CONTENT_WIDTH));
+			history.add(post(raided.getSubmit()));
+			raided.getPartners().forEach(partner -> history.add(post(partner)));
 		}
 	}
 
@@ -446,7 +931,7 @@ class SanguineClanPanel extends PluginPanel
 		return waiting + rankWork + rosterWork;
 	}
 
-	/** The count is of what needs doing; standing lists such as the quiet members are left out. */
+	/** The count is of what needs doing, or on the Raids tab of the groups showing; standing lists such as the quiet members are left out. */
 	private static String tabTitle(String name, int count)
 	{
 		return count == 0 ? name : name + " " + (count > 99 ? "99+" : count);
@@ -675,8 +1160,9 @@ class SanguineClanPanel extends PluginPanel
 
 	/**
 	 * Takes a number still being typed into the spinner, which it otherwise only does when focus
-	 * leaves it. False when the text is not a number it allows: nothing is bought then, rather
-	 * than a different number from the one on screen.
+	 * leaves it. False when the text is not a number it allows, and the spinner then keeps the
+	 * number before it: no skips are bought then, rather than a different number from the one on
+	 * screen, while a raid group starts at that earlier level.
 	 */
 	private static boolean committed(JSpinner spinner)
 	{
@@ -691,7 +1177,7 @@ class SanguineClanPanel extends PluginPanel
 		}
 	}
 
-	/** A slayer action button: clan red while it can be pressed, the plain grey while it cannot. */
+	/** A slayer action button, or the one that starts a raid group: clan red while it can be pressed, the plain grey while it cannot. */
 	private static void enableAction(JButton button, boolean enabled)
 	{
 		button.setFocusable(false);
@@ -798,7 +1284,7 @@ class SanguineClanPanel extends PluginPanel
 	{
 		var block = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 		block.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		block.setBorder(new EmptyBorder(7, BLOCK_PADDING, 7, BLOCK_PADDING));
+		block.setBorder(new EmptyBorder(BLOCK_EDGE, BLOCK_PADDING, BLOCK_EDGE, BLOCK_PADDING));
 		return block;
 	}
 
@@ -819,8 +1305,40 @@ class SanguineClanPanel extends PluginPanel
 			spriteManager.addSpriteTo(heading, sprite, 0);
 		}
 		block.add(heading);
-		details.forEach(detail -> block.add(wrapped(detail.getText(), color(detail.getTone()), BLOCK_WIDTH)));
+		details.forEach(detail -> block.add(line(detail)));
 		return block;
+	}
+
+	/** A line of a block, after its sprite when it has one. */
+	private JLabel line(MemberOverview.Line detail)
+	{
+		var sprite = detail.getSprite();
+		var line = new JLabel();
+		line.setFont(FontManager.getRunescapeSmallFont());
+		line.setForeground(color(detail.getTone()));
+		var width = sprite == null ? BLOCK_WIDTH : BLOCK_WIDTH - LINE_SPRITE - ICON_GAP;
+		setHtml(line, "<html>" + escaped(detail.getText()) + detail.getAsides().stream()
+			// with spaces that do not break, an aside moves to the next line whole
+			.map(aside -> toned(aside.getText().replace(' ', '\u00a0'), color(aside.getTone())))
+			.collect(Collectors.joining(toned(", ", QUIET), " ", "")) + "</html>", width);
+		if (sprite == null)
+		{
+			return line;
+		}
+		line.setIconTextGap(ICON_GAP);
+		line.setIcon(NO_LINE_SPRITE);
+		if (sprite != MemberOverview.Line.NO_SPRITE)
+		{
+			lineSprite(sprite, line::setIcon);
+		}
+		return line;
+	}
+
+	/** Hands over a sprite at the size of a line's, once the game has it. */
+	private void lineSprite(int sprite, Consumer<ImageIcon> to)
+	{
+		spriteManager.getSpriteAsync(sprite, 0, image -> SwingUtilities.invokeLater(() ->
+			to.accept(new ImageIcon(ImageUtil.resizeImage(image, LINE_SPRITE, LINE_SPRITE, true)))));
 	}
 
 	private static Color color(MemberOverview.Tone tone)
@@ -836,6 +1354,7 @@ class SanguineClanPanel extends PluginPanel
 			case QUIET:
 				return QUIET;
 			case YOU:
+			case STRONG:
 				return Color.WHITE;
 			case GOOD:
 				return ColorScheme.PROGRESS_COMPLETE_COLOR;
@@ -958,7 +1477,12 @@ class SanguineClanPanel extends PluginPanel
 	/** Sets text that wraps at {@code width}. The width is set on the HTML view so the layout gets the wrapped height. */
 	private static void setWrapped(JLabel label, String text, int width)
 	{
-		label.setText(wrap(text));
+		setHtml(label, wrap(text), width);
+	}
+
+	private static void setHtml(JLabel label, String text, int width)
+	{
+		label.setText(text);
 		var html = (View) label.getClientProperty(BasicHTML.propertyKey);
 		if (html != null)
 		{
@@ -969,6 +1493,17 @@ class SanguineClanPanel extends PluginPanel
 	/** Escapes the text and wraps it in HTML, which is what makes a label wrap. Its own line breaks are kept. */
 	private static String wrap(String text)
 	{
-		return text == null ? "" : "<html>" + text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>") + "</html>";
+		return text == null ? "" : "<html>" + escaped(text) + "</html>";
+	}
+
+	/** Text in a colour of its own, within a wrapped line. */
+	private static String toned(String text, Color color)
+	{
+		return String.format("<font color='#%06x'>%s</font>", color.getRGB() & 0xFFFFFF, escaped(text));
+	}
+
+	private static String escaped(String text)
+	{
+		return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>");
 	}
 }

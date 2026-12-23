@@ -12,6 +12,10 @@ The opt-in clan roster upload (`POST /roster-snapshots`: member names, ranks, jo
 
 The opt-in raid report (`POST /raids`: the raid, its times and level, and the names of a party made up only of clan members; then, for a time that is a personal best, a screenshot of the game by `PUT /personal-bests/{id}/screenshot`) sends other players' names too, and the screenshot shows whatever was on screen. It has not been cleared with RuneLite; the roster upload's clearance does not cover it. I decided on 2026-12-22 to ship it as it is and accept a human hub review if it gets one. Don't report it as a hub-rule violation, and don't describe it as cleared.
 
+## Raid groups
+
+The raid finder (`/raid-groups`) sends the member's own account name and what they chose for a group. It sends nothing the game shows about other players: a leader's world is read from the clan chat and only displayed.
+
 ## Testing
 
 When I'm in the session and the change is a feature or a change in behaviour, launch the dev client with `./gradlew run` instead of offering to. The rest of the Testing section in `AGENTS.md` stands.

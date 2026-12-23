@@ -54,6 +54,38 @@ public class ClanApiClient
 		String replacing;
 	}
 
+	/** The body of POST /raid-groups. */
+	@Value
+	private static class NewRaidGroup
+	{
+		String metric;
+		/** Left out of the body when null: the API then starts the group for any number. */
+		Integer size;
+		/** Left out of the body when null: the team then decides its rooms in the raid. */
+		String route;
+		/** Left out of the body when null: a raid without levels takes none. */
+		Integer level;
+		boolean split;
+		/** Left out of the body when null: the leader gave none. */
+		String intensity;
+		/** Left out of the body when null, as in {@link RaidGroupJoin}: the API then takes any role, or no role on a route. */
+		String role;
+	}
+
+	/** The body of PUT /raid-groups/{id}/members/{discordId}. */
+	@Value
+	private static class RaidGroupJoin
+	{
+		String role;
+	}
+
+	/** The body of PATCH /raid-groups/{id}. */
+	@Value
+	private static class RaidGroupState
+	{
+		boolean inRaid;
+	}
+
 	/** The body of POST /members/{id}/slayer/skip-purchases. */
 	@Value
 	private static class SkipPurchaseRequest
@@ -276,6 +308,101 @@ public class ClanApiClient
 				}
 			}
 		});
+	}
+
+	/**
+	 * The raid finder's groups, which are checked more often than the rest is downloaded.
+	 *
+	 * @param onSuccess receives null while the clan has the raid finder turned off
+	 */
+	public void fetchRaidGroups(HttpUrl baseUrl, Credentials credentials, Consumer<ApiRaidGroups> onSuccess, Consumer<SyncFailure> onFailure)
+	{
+		get(new Download(baseUrl, credentials), "raid-groups", object(ApiRaidGroups.class, ClanApiClient::complete), true, onFailure, onSuccess);
+	}
+
+	/**
+	 * Starts a raid group for the token's owner, puts them in one or takes them out of it, or as
+	 * its leader takes someone else out, closes it to joins or reopens it. Sent at most once, so a
+	 * group is not started twice.
+	 */
+	public void changeRaidGroup(HttpUrl baseUrl, Credentials credentials, String discordId, RaidGroupRequest change,
+		Consumer<RaidGroupChange> onDone)
+	{
+		onceOnlyClient.newCall(raidGroupRequest(baseUrl, credentials, discordId, change).build()).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Clan API request for a raid group failed", e);
+				onDone.accept(RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN));
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				onDone.accept(groupChangeOf(response));
+			}
+		});
+	}
+
+	private Request.Builder raidGroupRequest(HttpUrl baseUrl, Credentials credentials, String discordId, RaidGroupRequest change)
+	{
+		if (change.getGroupId() == null)
+		{
+			var group = new NewRaidGroup(change.getMetric(), change.getSize(), change.getRoute(), change.getLevel(), change.isSplit(), change.getIntensity(), change.getRole());
+			return request(baseUrl, credentials, "raid-groups").post(RequestBody.create(JSON, gson.toJson(group)));
+		}
+		if (change.getInRaid() != null)
+		{
+			return request(baseUrl, credentials, "raid-groups/" + change.getGroupId())
+				.patch(RequestBody.create(JSON, gson.toJson(new RaidGroupState(change.getInRaid()))));
+		}
+		var member = change.getMemberId() == null ? discordId : change.getMemberId();
+		var membership = request(baseUrl, credentials, "raid-groups/" + change.getGroupId() + "/members/" + member);
+		return change.isLeaving()
+			? membership.delete()
+			: membership.put(RequestBody.create(JSON, gson.toJson(new RaidGroupJoin(change.getRole()))));
+	}
+
+	private RaidGroupChange groupChangeOf(Response response)
+	{
+		try (var r = response)
+		{
+			switch (r.code())
+			{
+				case 200:
+				case 201:
+				{
+					var group = gson.fromJson(r.body().charStream(), ApiRaidGroups.Group.class);
+					// every change but leaving and removing answers with the group
+					return group == null || !complete(group)
+						? RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN)
+						: new RaidGroupChange(RaidGroupChange.Outcome.DONE, group, null);
+				}
+				case 204:
+					return RaidGroupChange.of(RaidGroupChange.Outcome.DONE);
+				case 401:
+					return RaidGroupChange.of(RaidGroupChange.Outcome.UNAUTHORIZED);
+				// not a ranked member, the group closed or full, a raid or size the finder does not take, the finder turned off
+				case 403:
+				case 404:
+				case 409:
+				case 422:
+				case 503:
+				{
+					var error = text(gson.fromJson(r.body().charStream(), JsonObject.class), "error");
+					return error == null ? RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN) : new RaidGroupChange(RaidGroupChange.Outcome.REFUSED, null, error);
+				}
+				default:
+					log.debug("Clan API returned HTTP {} for a raid group", r.code());
+					return RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN);
+			}
+		}
+		catch (JsonParseException e)
+		{
+			log.debug("Clan API response for a raid group could not be read", e);
+			return RaidGroupChange.of(RaidGroupChange.Outcome.UNKNOWN);
+		}
 	}
 
 	/**
@@ -521,6 +648,46 @@ public class ClanApiClient
 	{
 		return raids.getPartners() != null
 			&& raids.getPartners().stream().allMatch(partner -> partner != null && partner.getDiscordId() != null && partner.getLastRaid() != null);
+	}
+
+	private static boolean complete(ApiRaidGroups groups)
+	{
+		return groups.getGroups() != null && groups.getRaids() != null
+			&& groups.getIntensities() != null && groups.getIntensities().stream().allMatch(intensity -> intensity != null && complete(intensity))
+			&& groups.getGroups().stream().allMatch(group -> group != null && complete(group))
+			&& groups.getRaids().stream().allMatch(raid -> raid != null && raid.getMetric() != null && raid.getName() != null && raid.getRolesBySize() != null
+				&& raid.getRolesBySize().values().stream().allMatch(ClanApiClient::complete)
+				&& raid.getRoutes() != null && raid.getRoutes().stream().allMatch(route -> route != null && complete(route)));
+	}
+
+	private static boolean complete(ApiRaidGroups.Group group)
+	{
+		return group.getId() != null && group.getRaid() != null && group.getMetric() != null && group.getMembers() != null
+			&& complete(group.getOpenRoles()) && complete(group.getNeeds())
+			&& (group.getRoute() == null || complete(group.getRoute()))
+			&& (group.getIntensity() == null || complete(group.getIntensity()))
+			&& group.getMembers().stream().allMatch(member -> member != null && member.getDiscordId() != null && member.getRsn() != null
+				&& (member.getRole() == null || complete(member.getRole())));
+	}
+
+	private static boolean complete(List<ApiRaidGroups.Role> roles)
+	{
+		return roles != null && roles.stream().allMatch(role -> role != null && complete(role));
+	}
+
+	private static boolean complete(ApiRaidGroups.Route route)
+	{
+		return route.getId() != null && route.getLabel() != null && route.getRooms() != null && complete(route.getRoles());
+	}
+
+	private static boolean complete(ApiRaidGroups.Role role)
+	{
+		return role.getId() != null && role.getLabel() != null;
+	}
+
+	private static boolean complete(ApiRaidGroups.Intensity intensity)
+	{
+		return intensity.getId() != null && intensity.getLabel() != null;
 	}
 
 	private static boolean complete(ApiMonthlyLeaderboard monthly)
