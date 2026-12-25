@@ -65,7 +65,8 @@ you're on the mod team.
 - **Chat messages:** when a bounty opens or closes, when a raid group opens or yours
   changes, when an event starts or a vote opens (also one from the
   last day that you weren't logged in for), when a new task is free, and when there are new
-  announcements, including ones posted while you were logged out. Only you see them.
+  announcements, including ones posted while you were logged out. They show in the Clan
+  tab, and only you see them.
 
 Infoboxes and those chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, the staff roster lists and so on) to hide it; click again to bring it

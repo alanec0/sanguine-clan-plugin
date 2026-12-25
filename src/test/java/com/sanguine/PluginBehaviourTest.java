@@ -1461,6 +1461,17 @@ public class PluginBehaviourTest
 	}
 
 	@Test
+	public void whatThePluginSaysGoesInTheClanChatTab()
+	{
+		logInWithData();
+		finishRaidWith(List.of("Main One", "Team Mate"), "Main One", "Team Mate");
+
+		var said = ArgumentCaptor.forClass(QueuedMessage.class);
+		verify(chatMessageManager).queue(said.capture());
+		assertEquals(ChatMessageType.CLAN_MESSAGE, said.getValue().getType());
+	}
+
+	@Test
 	public void aRefusedOrUnansweredRaidReportIsToldInChat()
 	{
 		when(config.submitRaids()).thenReturn(true);
