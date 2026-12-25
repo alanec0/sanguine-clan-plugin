@@ -443,6 +443,25 @@ public class MemberOverviewTest
 	}
 
 	@Test
+	public void theSlayerTaskListsTheDropsThatCountUnlessItsRulesAlreadyNameThem()
+	{
+		var listed = with(Fixtures.task("Vorkath"), "drops", List.of("Dragonbone necklace", "Vorki"), "freeNewTaskAt", "2026-12-07T16:00:00.000Z");
+		var limited = with(listed, "onlyItems", List.of("Vorki"), "drops", List.of("Vorki"));
+
+		assertEquals(Arrays.asList("Drops that count: Dragonbone necklace, Vorki", "Free new task in 4h"),
+			overview(Fixtures.slayer(listed)).getSlayerTask().texts());
+		// the panel shows how many there are until the line is clicked
+		assertEquals("Show the 2 drops that count", overview(Fixtures.slayer(listed)).getSlayerTask().getDetails().get(0).getSummary());
+		// one drop is short enough to show
+		assertNull(overview(Fixtures.slayer(with(listed, "drops", List.of("Vorki")))).getSlayerTask().getDetails().get(0).getSummary());
+		assertEquals(Arrays.asList("Only counts: Vorki", "Free new task in 4h"),
+			overview(Fixtures.slayer(limited)).getSlayerTask().texts());
+		// a bounty lists no drops
+		assertEquals(Arrays.asList("10 clan points", "Open until claimed"),
+			overview(null, Fixtures.bounty("b1", listed, null)).getBounties().get(0).texts());
+	}
+
+	@Test
 	public void withoutATaskTheOverviewOffersOneAndSaysWhenACompetitionEnds()
 	{
 		var overview = overview(new ApiSlayer(new ApiSlayer.Event("Winter Slayer", true, "2026-12-14T12:00:00.000Z"), null, 1, 1, null));

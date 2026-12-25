@@ -31,7 +31,7 @@ class PanelModel
 	String taskNotice;
 	/** The raid finder's groups; null while the clan has the raid finder turned off, and the Raids tab is then not shown. */
 	RaidBoard raids;
-	/** The titles of the member view's collapsed sections. */
+	/** The titles of the collapsed sections, and of the summarised lines that were opened. */
 	@Builder.Default
 	Set<String> collapsed = Set.of();
 

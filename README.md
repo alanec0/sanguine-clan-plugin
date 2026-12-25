@@ -24,7 +24,7 @@ you're on the mod team.
 
 - **Your account:** points, clan points and progress to your next rank.
 - **Slayer task:** the boss you're on, what counts, when your next free task is, tasks
-  completed and skips.
+  completed and skips. Click the "Show the drops that count" line to list them.
 - **Slayer buttons:** get a task, get a new one or skip, same as `/slayer` in Discord. It
   asks before replacing a task, and the new one still gets posted in the slayer channel.
   Buy skips with clan points, same as `/slayer buy-skip`.
@@ -58,8 +58,9 @@ you're on the mod team.
   raid's time is a personal best for any of you, that goes on the clan's PB board too, with
   a screenshot. One of you having it on is enough.
 - **Lookup:** type a name, or right-click one in chat, the clan list or your friends list
-  and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, points, clan
-  points, slayer tasks, alts and raids with you.
+  and pick "Sanguine lookup". Shows whose account it is, in-game clan rank, previous names,
+  points, clan points, slayer tasks, alts and raids with you. Look up a previous name and
+  it shows which account had it.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when a raid group opens or yours
   changes, when an event starts or a vote opens (also one from the
@@ -68,7 +69,7 @@ you're on the mod team.
 
 Infoboxes and those chat messages can each be turned off in the settings. Click the header of a
 section (Slayer task, Bounties, the staff roster lists and so on) to hide it; click again to bring it
-back. The plugin remembers which ones you've hidden.
+back. The plugin remembers which ones you've hidden, and whether the drops list is open.
 
 ## Staff tools
 

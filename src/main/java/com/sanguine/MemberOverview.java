@@ -90,10 +90,18 @@ class MemberOverview
 		Integer sprite;
 		/** What follows the text, each in its own tone; empty for nothing. */
 		List<Aside> asides;
+		/** What the panel shows in the line's place until it is clicked; null for a line that is always shown. */
+		@With
+		String summary;
 
 		Line(String text, Tone tone)
 		{
 			this(text, tone, null, List.of());
+		}
+
+		Line(String text, Tone tone, Integer sprite, List<Aside> asides)
+		{
+			this(text, tone, sprite, asides, null);
 		}
 
 		static Line plain(String text)
@@ -353,7 +361,8 @@ class MemberOverview
 		var free = instant(task.getFreeNewTaskAt());
 		var freeFrom = Stream.ofNullable(free)
 			.map(from -> from.isAfter(now) ? Line.plain(freeTaskFrom(from, now, zone)) : new Line("A free new task is available", Tone.GOOD));
-		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()), Stream.concat(rules(task).map(Line::plain), freeFrom).collect(Collectors.toUnmodifiableList()));
+		return new Card(null, task.getBoss(), Metrics.bossSprite(task.getMetric()),
+			Stream.of(rules(task).map(Line::plain), drops(task), freeFrom).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()));
 	}
 
 	private static List<String> slayerNotes(ApiSlayer slayer, Instant now, ZoneId zone)
@@ -691,6 +700,21 @@ class MemberOverview
 				task.getOnlyItems().isEmpty() ? null : "Only counts: " + String.join(", ", task.getOnlyItems()),
 				task.getNote())
 			.filter(Objects::nonNull);
+	}
+
+	/**
+	 * The drops that complete the task. Empty when the API lists none, or when the task's rules already
+	 * name the only items that count. More than one reads as a count until the line is clicked.
+	 */
+	private static Stream<Line> drops(ApiTask task)
+	{
+		var drops = task.getDrops();
+		if (drops == null || drops.isEmpty() || !task.getOnlyItems().isEmpty())
+		{
+			return Stream.empty();
+		}
+		var line = Line.plain("Drops that count: " + String.join(", ", drops));
+		return Stream.of(drops.size() == 1 ? line : line.withSummary("Show the " + drops.size() + " drops that count"));
 	}
 
 	private static String count(int number, String noun)

@@ -92,6 +92,32 @@ public class MemberLookupTest
 	}
 
 	@Test
+	public void aLookupShowsPreviousNamesAndWhoUsedToHaveTheName()
+	{
+		var directory = Fixtures.directory(
+			Arrays.asList(
+				Fixtures.formerly(Fixtures.member("Cow Walk", "Sage"), "Beast", "Busts", "Plank"),
+				Fixtures.formerly(Fixtures.member("Busts", "Sage"), "Zebra")),
+			Collections.emptyList());
+
+		assertEquals(Arrays.asList("Previous names: Beast, Busts, Plank", "Drop points: 250, clan points: 40", "Slayer tasks: 12"),
+			MemberLookup.profile("cow walk", directory, null, null).getDetails());
+
+		// an old name is not the account: whoever has it now is not said to be the member
+		var old = MemberLookup.profile("beast", directory, null, null);
+		assertEquals("beast", old.getName());
+		assertEquals("Not a clan member", old.getSummary());
+		assertEquals(Collections.singletonList("Cow Walk used to be Beast"), old.getDetails());
+		assertEquals(Collections.singletonList("Cow Walk used to be Beast"), MemberLookup.find("Beast", directory, null, null, TODAY).getDetails());
+
+		// a name that is one member's now and was another's before
+		assertEquals(Arrays.asList("Previous names: Zebra", "Cow Walk used to be Busts"),
+			MemberLookup.profile("Busts", directory, null, null).getDetails().subList(0, 2));
+		assertEquals(Arrays.asList("Should be Sage", "Previous names: Zebra", "Cow Walk used to be Busts"),
+			MemberLookup.find("Busts", directory, null, null, TODAY).getDetails().subList(0, 3));
+	}
+
+	@Test
 	public void aBlacklistedMemberIsFlagged()
 	{
 		var lookup = find("Quiet Main");

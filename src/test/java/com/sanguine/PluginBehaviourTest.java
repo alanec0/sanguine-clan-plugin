@@ -2554,6 +2554,51 @@ public class PluginBehaviourTest
 	}
 
 	@Test
+	public void theTaskInfoBoxWrapsItsListOfDrops()
+	{
+		when(config.taskInfoBox()).thenReturn(true);
+		logIn();
+		var drops = List.of("Dragonbone necklace", "Skeletal visage", "Draconic visage", "Jar of Decay", "Vorki");
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(Fixtures.with(taskFreeAt("2026-12-07T16:00:00.000Z"), "drops", drops))));
+		after(Duration.ofMinutes(1));
+
+		var shown = ArgumentCaptor.forClass(InfoBox.class);
+		verify(infoBoxManager).addInfoBox(shown.capture());
+		assertEquals("Sanguine slayer task: Vorkath</br>Drops that count: Dragonbone necklace, Skeletal visage,</br>"
+			+ "Draconic visage, Jar of Decay, Vorki</br>Free new task in 4h", shown.getValue().getTooltip());
+	}
+
+	@Test
+	public void clickingTheDropCountListsTheDropsAndIsRemembered() throws Exception
+	{
+		logIn();
+		var drops = List.of("Dragonbone necklace", "Skeletal visage", "Draconic visage", "Jar of Decay", "Vorki");
+		onDownloaded.accept(Fixtures.memberDownload(Fixtures.slayer(Fixtures.with(taskFreeAt("2026-12-07T16:00:00.000Z"), "drops", drops))));
+		var shut = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("Slayer task drops");
+		var opened = plugin.buildModel();
+		when(config.collapsedSections()).thenReturn("");
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			var panel = new SanguineClanPanel(() -> { }, name -> { }, action -> { }, order -> { }, change -> { }, plugin::toggleSection, () -> { }, spriteManager);
+			panel.setModel(opened);
+			var list = labelWith(panel, "Drops that count: Dragonbone necklace, Skeletal visage");
+			// the list wraps, and still does with the pointer over it
+			var height = list.getPreferredSize().height;
+			assertTrue(String.valueOf(height), height > labelWith(panel, "Free new task").getPreferredSize().height);
+			list.getParent().dispatchEvent(new MouseEvent(list.getParent(), MouseEvent.MOUSE_ENTERED, 0, 0, 1, 1, 0, false));
+			assertEquals(height, list.getPreferredSize().height);
+
+			panel.setModel(shut);
+			assertNull(labelWith(panel, "Dragonbone necklace"));
+			var count = labelWith(panel, "Show the 5 drops that count").getParent();
+			count.dispatchEvent(new MouseEvent(count, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+		});
+		verify(config).collapsedSections("Slayer task drops");
+	}
+
+	@Test
 	public void theOpenBountiesShareOneInfoBoxThatGoesWhenTheLastOneCloses()
 	{
 		when(config.bountyInfoBox()).thenReturn(true);

@@ -14,6 +14,8 @@ public class ApiTask
 	List<String> alsoCounts;
 	/** The only items that count; empty when any drop worth points does. */
 	List<String> onlyItems;
+	/** The drops that complete the task; empty when none are listed for the boss, null from an API that sends none. */
+	List<String> drops;
 	/** A requirement to know about, e.g. a slayer level; null when there is none. */
 	String note;
 	/** Slayer tasks only: the ISO time it was assigned, which identifies the task. */

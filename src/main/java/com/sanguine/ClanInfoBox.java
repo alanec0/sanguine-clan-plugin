@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
@@ -14,6 +15,9 @@ import net.runelite.client.ui.overlay.infobox.InfoBox;
 /** An infobox for the slayer task or for the open bounties. */
 class ClanInfoBox extends InfoBox
 {
+	/** Up to 60 characters of a line: a tooltip does not wrap on its own. */
+	private static final Pattern TOOLTIP_LINE = Pattern.compile("(.{1,60})(?: +|$)");
+
 	private final String name;
 	/** The task's boss, or the open bounties' ids. A box with the same key stays and only gets the new tooltip. */
 	@Getter
@@ -31,7 +35,10 @@ class ClanInfoBox extends InfoBox
 		this.sprite = sprite;
 		this.text = text;
 		// tooltips render tags, and the names come from the API
-		setTooltip(String.join("\n", lines).replaceAll("[<>]", "").replace("\n", "</br>"));
+		setTooltip(lines.stream()
+			.map(line -> TOOLTIP_LINE.matcher(line.replaceAll("[<>]", "")).replaceAll("$1\n").trim())
+			.collect(Collectors.joining("\n"))
+			.replace("\n", "</br>"));
 	}
 
 	static ClanInfoBox ofTask(BufferedImage image, Plugin plugin, MemberOverview.Card task)

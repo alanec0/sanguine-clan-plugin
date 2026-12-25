@@ -5,6 +5,7 @@ import com.sanguine.api.ApiKnownName;
 import com.sanguine.api.ApiMember;
 import com.sanguine.api.ApiRosterCheck;
 import com.sanguine.api.ClanData;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -24,9 +25,20 @@ final class ClanDirectory
 		ApiMember owner;
 		/** Null when points do not decide the rank. */
 		String expectedRank;
+		/** Previous names, newest first; empty when none are known. */
+		List<String> previousNames;
+	}
+
+	/** A previous name and the account that had it. */
+	@Value
+	static class FormerName
+	{
+		Account account;
+		String name;
 	}
 
 	private final Map<String, Account> accounts;
+	private final Map<String, List<FormerName>> formerNames;
 	private final Map<String, ApiKnownName> knownNames;
 	@Getter
 	private final List<ApiMember> members;
@@ -57,20 +69,37 @@ final class ClanDirectory
 		leftClan = check == null ? List.of()
 			: check.getLeftClan().stream().map(ApiRosterCheck.Departed::getRsn).collect(Collectors.toUnmodifiableList());
 
-		var mains = members.stream().map(member -> new Account(member.getRsn(), false, member, member.getExpectedRank()));
-		var alts = members.stream()
-			.flatMap(member -> member.getAlts().stream().map(alt -> new Account(alt.getRsn(), true, member, alt.getExpectedRank())));
+		var mains = members.stream()
+			.map(member -> new Account(member.getRsn(), false, member, member.getExpectedRank(), namesOf(member.getPreviousNames())));
+		var alts = members.stream().flatMap(member -> member.getAlts().stream()
+			.map(alt -> new Account(alt.getRsn(), true, member, alt.getExpectedRank(), namesOf(alt.getPreviousNames()))));
 		// mains first, so a main wins over an alt registered under the same name
 		accounts = Stream.concat(mains, alts)
-			.collect(Collectors.toMap(account -> Names.normalize(account.getRsn()), account -> account, (first, second) -> first));
+			.collect(Collectors.toMap(account -> Names.normalize(account.getRsn()), account -> account, (first, second) -> first, LinkedHashMap::new));
+		formerNames = accounts.values().stream()
+			.flatMap(account -> account.getPreviousNames().stream().map(previous -> new FormerName(account, previous)))
+			.collect(Collectors.groupingBy(former -> Names.normalize(former.getName()), Collectors.toUnmodifiableList()));
 		knownNames = data.getNames().stream()
 			.collect(Collectors.toMap(name -> Names.normalize(name.getRsn()), name -> name, (first, second) -> first));
+	}
+
+	/** An API older than the name history sends none. */
+	private static List<String> namesOf(List<ApiMember.PreviousName> previous)
+	{
+		return previous == null ? List.of()
+			: previous.stream().map(ApiMember.PreviousName::getName).collect(Collectors.toUnmodifiableList());
 	}
 
 	/** Null when the name belongs to no member. */
 	Account account(String inGameName)
 	{
 		return accounts.get(Names.normalize(inGameName));
+	}
+
+	/** The accounts that used to have this name. Someone else may have it now. */
+	List<FormerName> formerly(String inGameName)
+	{
+		return formerNames.getOrDefault(Names.normalize(inGameName), List.of());
 	}
 
 	/** What the clan knows about this in-game name, member or not; null for a stranger. */
