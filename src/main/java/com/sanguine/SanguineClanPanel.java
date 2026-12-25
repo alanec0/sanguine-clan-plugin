@@ -65,6 +65,9 @@ class SanguineClanPanel extends PluginPanel
 	private static final Color QUIET = new Color(0x8A8A8A);
 	private static final int BORDER = 8;
 	private static final int ARROW = 12;
+	private static final int ARROW_GAP = 4;
+	/** The title stored among the collapsed sections while the slayer task's list of drops is open. */
+	private static final String TASK_DROPS = "Slayer task drops";
 	private static final ImageIcon OPEN = arrow(true, ColorScheme.LIGHT_GRAY_COLOR);
 	private static final ImageIcon OPEN_HOVER = arrow(true, Color.WHITE);
 	private static final ImageIcon SHUT = arrow(false, ColorScheme.LIGHT_GRAY_COLOR);
@@ -130,7 +133,7 @@ class SanguineClanPanel extends PluginPanel
 	 * @param onTask receives the task action once the member has pressed and confirmed it
 	 * @param onBuySkips receives a skip purchase once the member has chosen how many and confirmed it
 	 * @param onRaidGroup receives a change to a raid group once the member has pressed its button
-	 * @param onCollapse receives the title of a section of the member view whose header was clicked
+	 * @param onCollapse receives the title of a section whose header was clicked, or of a summarised line that was clicked
 	 */
 	SanguineClanPanel(Runnable onRefresh, Consumer<String> onLookup, Consumer<MemberOverview.TaskAction> onTask,
 		Consumer<MemberOverview.SkipOrder> onBuySkips, Consumer<RaidGroupRequest> onRaidGroup, Consumer<String> onCollapse, Runnable onClosed,
@@ -366,7 +369,7 @@ class SanguineClanPanel extends PluginPanel
 		if (open(clan, "Slayer task", header("Slayer task"), collapsed))
 		{
 			// the task, the notes and the button share one block
-			var slayer = overview.getSlayerTask() != null ? card(overview.getSlayerTask()) : block();
+			var slayer = overview.getSlayerTask() != null ? taskCard(overview.getSlayerTask(), collapsed.contains(TASK_DROPS)) : block();
 			overview.getSlayerNotes().forEach(note -> slayer.add(wrapped(note, ColorScheme.LIGHT_GRAY_COLOR, BLOCK_WIDTH)));
 			if (model.getTaskNotice() != null)
 			{
@@ -852,6 +855,15 @@ class SanguineClanPanel extends PluginPanel
 		var row = headerRow(header);
 		var arrow = new JLabel(shown ? OPEN : SHUT);
 		row.add(arrow, BorderLayout.EAST);
+		toggles(row, arrow, header, title, shown);
+		tab.add(row);
+		return shown;
+	}
+
+	/** Makes the row clickable: a click reports the title, and the arrow and text light up under the pointer. */
+	private void toggles(JPanel row, JLabel arrow, JLabel text, String title, boolean shown)
+	{
+		var color = text.getForeground();
 		row.setToolTipText(shown ? "Click to hide" : "Click to show");
 		row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		row.addMouseListener(new MouseAdapter()
@@ -866,16 +878,27 @@ class SanguineClanPanel extends PluginPanel
 			public void mouseEntered(MouseEvent e)
 			{
 				arrow.setIcon(shown ? OPEN_HOVER : SHUT_HOVER);
+				recolor(text, Color.WHITE);
 			}
 
 			@Override
 			public void mouseExited(MouseEvent e)
 			{
 				arrow.setIcon(shown ? OPEN : SHUT);
+				recolor(text, color);
 			}
 		});
-		tab.add(row);
-		return shown;
+	}
+
+	/** Changing an HTML label's colour rebuilds its view, which loses the width it wraps at, so the width is set again. */
+	private static void recolor(JLabel label, Color color)
+	{
+		var html = (View) label.getClientProperty(BasicHTML.propertyKey);
+		label.setForeground(color);
+		if (html != null)
+		{
+			((View) label.getClientProperty(BasicHTML.propertyKey)).setSize(html.getPreferredSpan(View.X_AXIS), 0);
+		}
 	}
 
 	/** Fills the staff tabs and returns how much on them needs doing. */
@@ -1291,6 +1314,32 @@ class SanguineClanPanel extends PluginPanel
 	private JPanel card(MemberOverview.Card card)
 	{
 		return block(card.getTitle(), MemberOverview.Tone.PLAIN, card.getSprite(), card.getDetails());
+	}
+
+	/** The slayer task's card. Unlike a section, its list of drops starts shut. */
+	private JPanel taskCard(MemberOverview.Card task, boolean dropsShown)
+	{
+		var block = block(task.getTitle(), MemberOverview.Tone.PLAIN, task.getSprite(), List.of());
+		task.getDetails().forEach(detail -> block.add(detail.getSummary() == null ? line(detail) : summarised(detail, TASK_DROPS, dropsShown)));
+		return block;
+	}
+
+	/**
+	 * A line that reads as its summary until it is clicked, and in full after that.
+	 *
+	 * @param title the name its opened state is stored under
+	 */
+	private JPanel summarised(MemberOverview.Line line, String title, boolean shown)
+	{
+		var arrow = new JLabel(shown ? OPEN : SHUT);
+		arrow.setVerticalAlignment(SwingConstants.TOP);
+		var text = wrapped(shown ? line.getText() : line.getSummary(), color(line.getTone()), BLOCK_WIDTH - ARROW - ARROW_GAP);
+		var row = new JPanel(new BorderLayout(ARROW_GAP, 0));
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		row.add(arrow, BorderLayout.WEST);
+		row.add(text, BorderLayout.CENTER);
+		toggles(row, arrow, text, title, shown);
+		return row;
 	}
 
 	/** A title that wraps, beside its sprite when it has one, over its details. */

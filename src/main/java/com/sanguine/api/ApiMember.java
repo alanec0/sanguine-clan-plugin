@@ -20,6 +20,8 @@ public class ApiMember
 	String lastActivityAt;
 	/** In-game rank the main should hold; null when points do not decide it. */
 	String expectedRank;
+	/** The main's previous names, newest first; null from an API that sends none. */
+	List<PreviousName> previousNames;
 	List<ApiAlt> alts;
 
 	@Value
@@ -27,5 +29,14 @@ public class ApiMember
 	{
 		String rsn;
 		String expectedRank;
+		/** Null from an API that sends none. */
+		List<PreviousName> previousNames;
+	}
+
+	/** The API also sends `changedAt`, which the plugin does not use. */
+	@Value
+	public static class PreviousName
+	{
+		String name;
 	}
 }

@@ -251,7 +251,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = COLLAPSED_SECTIONS,
 		name = "Collapsed sections",
-		description = "Collapsed side panel sections, one per line",
+		description = "Side panel sections that were collapsed and lists that were opened, one per line",
 		hidden = true
 	)
 	default String collapsedSections()

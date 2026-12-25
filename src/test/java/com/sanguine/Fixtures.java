@@ -57,8 +57,19 @@ final class Fixtures
 	/** A member with 250 points, 40 clan points and 12 slayer tasks; each alt is due the same rank as the main. */
 	static ApiMember member(String rsn, String expectedRank, String... alts)
 	{
-		var altRecords = Arrays.stream(alts).map(alt -> new ApiMember.ApiAlt(alt, expectedRank)).collect(Collectors.toList());
-		return new ApiMember(null, rsn, 250, 40, 12, null, null, expectedRank, altRecords);
+		var altRecords = Arrays.stream(alts).map(alt -> new ApiMember.ApiAlt(alt, expectedRank, null)).collect(Collectors.toList());
+		return new ApiMember(null, rsn, 250, 40, 12, null, null, expectedRank, null, altRecords);
+	}
+
+	/** The member, whose main went by these names before. */
+	static ApiMember formerly(ApiMember member, String... names)
+	{
+		return with(member, "previousNames", previousNames(names));
+	}
+
+	static List<ApiMember.PreviousName> previousNames(String... names)
+	{
+		return Arrays.stream(names).map(ApiMember.PreviousName::new).collect(Collectors.toList());
 	}
 
 	static ApiMember dated(ApiMember member, String joinedAt, String lastActivityAt)
@@ -99,7 +110,7 @@ final class Fixtures
 	/** A task assigned at 08:00, for which any drop counts. */
 	static ApiTask task(String boss)
 	{
-		return new ApiTask(boss, null, List.of(), List.of(), null, "2026-12-07T08:00:00.000Z", null, false);
+		return new ApiTask(boss, null, List.of(), List.of(), null, null, "2026-12-07T08:00:00.000Z", null, false);
 	}
 
 	/** A bounty of 10 clan points for one winner. */

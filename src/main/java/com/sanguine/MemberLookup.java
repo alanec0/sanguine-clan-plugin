@@ -38,10 +38,17 @@ class MemberLookup
 		var account = directory == null ? null : directory.account(query);
 		if (account == null)
 		{
-			return new MemberLookup(query, query, Standing.UNCHECKED, false,
-				directory == null ? "Clan data has not been downloaded yet" : "Not a clan member", List.of());
+			return directory == null
+				? new MemberLookup(query, query, Standing.UNCHECKED, false, "Clan data has not been downloaded yet", List.of())
+				: new MemberLookup(query, query, Standing.UNCHECKED, false, "Not a clan member",
+					formerHolders(query, directory).collect(Collectors.toUnmodifiableList()));
 		}
-		var details = Stream.of(Stream.ofNullable(inGameRank).map(rank -> "Rank: " + rank), earnings(account.getOwner()), otherAlts(account),
+		var details = Stream.of(
+				Stream.ofNullable(inGameRank).map(rank -> "Rank: " + rank),
+				previousNames(account),
+				formerHolders(query, directory),
+				earnings(account.getOwner()),
+				otherAlts(account),
 				raidsTogether(account.getOwner(), raids))
 			.flatMap(Function.identity())
 			.collect(Collectors.toUnmodifiableList());
@@ -63,7 +70,9 @@ class MemberLookup
 		{
 			var name = known == null ? query : known.getRsn();
 			var standing = Standing.of(known);
-			var details = Stream.concat(inGameRank(name, roster), blacklistEntry(known)).collect(Collectors.toUnmodifiableList());
+			var details = Stream.of(inGameRank(name, roster), formerHolders(query, directory), blacklistEntry(known))
+				.flatMap(Function.identity())
+				.collect(Collectors.toUnmodifiableList());
 			return new MemberLookup(query, name, standing, blacklisted, known == null ? "Unknown to the clan" : standing.getLabel(), details);
 		}
 
@@ -72,6 +81,8 @@ class MemberLookup
 		var details = Stream.of(
 				Stream.of(account.getExpectedRank() == null ? "Rank is not set by points" : "Should be " + account.getExpectedRank()),
 				inGameRank(account.getRsn(), roster),
+				previousNames(account),
+				formerHolders(query, directory),
 				earnings(owner),
 				otherAlts(account),
 				raidsTogether(owner, raids),
@@ -123,6 +134,19 @@ class MemberLookup
 			.findFirst()
 			.map(member -> "In game: " + member.getRank())
 			.orElse("Not in the in-game clan"));
+	}
+
+	private static Stream<String> previousNames(ClanDirectory.Account account)
+	{
+		var names = account.getPreviousNames();
+		return names.isEmpty() ? Stream.empty() : Stream.of("Previous names: " + String.join(", ", names));
+	}
+
+	/** The accounts that used to have this name. Someone else may have it now, so only the account's name is shown. */
+	private static Stream<String> formerHolders(String name, ClanDirectory directory)
+	{
+		return directory.formerly(name).stream()
+			.map(former -> former.getAccount().getRsn() + " used to be " + former.getName());
 	}
 
 	private static Stream<String> otherAlts(ClanDirectory.Account account)

@@ -27,7 +27,8 @@ public class ClanApiClientTest
 	private static final String MEMBERS = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"members\":["
 		+ "{\"discordId\":\"1\",\"rsn\":\"Main One\",\"points\":75,\"clanPoints\":40,"
 		+ "\"joinedAt\":\"2024-01-05T00:00:00.000Z\",\"lastActivityAt\":\"2026-11-30T12:00:00.000Z\","
-		+ "\"expectedRank\":\"Sage\",\"alts\":[{\"rsn\":\"Alt One\",\"expectedRank\":\"Sage\"}]},"
+		+ "\"expectedRank\":\"Sage\",\"previousNames\":[{\"name\":\"Old One\",\"changedAt\":\"2026-12-01T10:00:00.000Z\"}],"
+		+ "\"alts\":[{\"rsn\":\"Alt One\",\"expectedRank\":\"Sage\",\"previousNames\":[]}]},"
 		+ "{\"discordId\":\"2\",\"rsn\":\"Staff Guy\",\"points\":null,\"expectedRank\":null,\"alts\":[]}]}";
 	private static final String KNOWN_NAMES = "{\"names\":["
 		+ "{\"rsn\":\"Alt One\",\"kind\":\"alt\",\"discordId\":\"1\",\"ownerRsn\":\"Main One\"},"
@@ -59,7 +60,7 @@ public class ClanApiClientTest
 	private static final String RANK = "{\"generatedAt\":\"2026-12-07T12:00:00.000Z\",\"expectedRank\":null,\"pointsRank\":\"Sage\","
 		+ "\"rankAbove\":{\"name\":\"Destroyer\",\"pointsNeeded\":25,\"progress\":0.5}}";
 	private static final String SLAYER = "{\"event\":{\"name\":\"Sanguine Slayer\",\"isCompetition\":true,\"endsAt\":\"2026-12-14T12:00:00.000Z\"},"
-		+ "\"task\":{\"boss\":\"Zulrah\",\"alsoCounts\":[],\"onlyItems\":[],\"note\":null,"
+		+ "\"task\":{\"boss\":\"Zulrah\",\"alsoCounts\":[],\"onlyItems\":[],\"drops\":[\"Tanzanite fang\",\"Pet Snakeling\"],\"note\":null,"
 		+ "\"assignedAt\":\"2026-12-07T08:00:00.000Z\",\"freeNewTaskAt\":\"2026-12-07T16:00:00.000Z\"},"
 		+ "\"tasksCompleted\":4,\"skips\":2}";
 
@@ -173,6 +174,9 @@ public class ClanApiClientTest
 		assertTrue(data.getSlayer().getEvent().isCompetition());
 		assertEquals("2026-12-14T12:00:00.000Z", data.getSlayer().getEvent().getEndsAt());
 		assertEquals("Zulrah", data.getSlayer().getTask().getBoss());
+		assertEquals(Arrays.asList("Tanzanite fang", "Pet Snakeling"), data.getSlayer().getTask().getDrops());
+		// an older API sends no drops
+		assertNull(bounty.getTask().getDrops());
 		assertEquals("2026-12-07T16:00:00.000Z", data.getSlayer().getTask().getFreeNewTaskAt());
 		assertEquals(4, data.getSlayer().getTasksCompleted());
 		assertEquals(2, data.getSlayer().getSkips());
@@ -442,6 +446,10 @@ public class ClanApiClientTest
 		assertEquals("2024-01-05T00:00:00.000Z", main.getJoinedAt());
 		assertEquals("2026-11-30T12:00:00.000Z", main.getLastActivityAt());
 		assertEquals("Sage", main.getAlts().get(0).getExpectedRank());
+		assertEquals("Old One", main.getPreviousNames().get(0).getName());
+		assertTrue(main.getAlts().get(0).getPreviousNames().isEmpty());
+		// an older API sends no previous names
+		assertNull(data.getMembers().get(1).getPreviousNames());
 		assertNull(data.getMembers().get(1).getExpectedRank());
 		assertEquals("Main One", data.getNames().get(0).getOwnerRsn());
 		assertTrue(data.getNames().get(1).isBlacklisted());
