@@ -971,6 +971,11 @@ public class SanguineClanPlugin extends Plugin
 				if (change.getGroupId() == null)
 				{
 					config.lastRaidGroup(gson.toJson(change));
+					// a member's own group is never announced to them, so its starter is told it went out
+					if (answer.getGroup() != null && config.raidGroupNotice())
+					{
+						say("Sanguine raid group: ", answer.getGroup().getRaid(), " opened, clan notified.");
+					}
 				}
 				// the member pressed nothing, so they are told
 				if (begun != null && config.raidGroupNotice())

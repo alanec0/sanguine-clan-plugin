@@ -2924,6 +2924,7 @@ public class PluginBehaviourTest
 	@Test
 	public void startingAGroupShowsItAndLeavingItAsItsLeaderTakesItAway()
 	{
+		when(config.raidGroupNotice()).thenReturn(true);
 		logInWithGroups();
 
 		var started = RaidGroupRequest.start("theatre_of_blood", 4, null, null, true, null, "range");
@@ -2931,6 +2932,9 @@ public class PluginBehaviourTest
 		assertEquals(Arrays.asList(started), groupChanges);
 		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g9", 4, ME), null));
 		assertTrue(raidBoard().getMine().isLed());
+		// their own group is never announced to them, so they are told it went out
+		var said = onlyChatMessage();
+		assertTrue(said, said.contains("Theatre Of Blood") && said.contains(" opened, clan notified."));
 
 		onGroupsChecked.accept(Fixtures.raidGroups(Fixtures.raidGroup("g9", 4, ME)));
 		plugin.raidGroupPressed(RaidGroupRequest.leave("g9"));
@@ -2961,6 +2965,8 @@ public class PluginBehaviourTest
 
 		plugin.raidGroupPressed(started);
 		onGroupChanged.accept(new RaidGroupChange(RaidGroupChange.Outcome.DONE, Fixtures.raidGroup("g9", 5, ME), null));
+		// with the chat notice off, starting says nothing
+		assertTrue(chatMessages().isEmpty());
 		var kept = ArgumentCaptor.forClass(String.class);
 		verify(config).lastRaidGroup(kept.capture());
 		when(config.lastRaidGroup()).thenReturn(kept.getValue());
