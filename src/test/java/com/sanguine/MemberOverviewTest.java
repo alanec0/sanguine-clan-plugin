@@ -220,7 +220,7 @@ public class MemberOverviewTest
 	}
 
 	@Test
-	public void theMonthlyLeaderboardListsTheTopTenUnderTheMembersOwnPlaceAndMembersLevelOnPointsShareOne()
+	public void theMonthlyLeaderboardListsTheTopTenThenTheMembersOwnRowUnderTheirPlaceAndMembersLevelOnPointsShareOne()
 	{
 		var standings = Stream.concat(
 				Stream.of(5120, 900, 900, 300, 260, 259, 258, 257, 256, 255).map(points -> Fixtures.standing("id" + points, "Has " + points, points)),
@@ -231,7 +231,10 @@ public class MemberOverviewTest
 
 		assertEquals("You are 11th of 11 in December", board.getTitle());
 		assertEquals(Arrays.asList("1st Has 5120: 5,120", "2nd Has 900: 900", "2nd Has 900: 900", "4th Has 300: 300", "5th Has 260: 260",
-			"6th Has 259: 259", "7th Has 258: 258", "8th Has 257: 257", "9th Has 256: 256", "10th Has 255: 255"), board.texts());
+			"6th Has 259: 259", "7th Has 258: 258", "8th Has 257: 257", "9th Has 256: 256", "10th Has 255: 255", "11th Main One: 10"), board.texts());
+		assertEquals(Tone.YOU, board.getDetails().get(10).getTone());
+		// only the member's own row, below the top ten, is set apart
+		assertEquals(List.of("11th Main One: 10"), board.getDetails().stream().filter(Line::isApart).map(Line::getText).collect(Collectors.toList()));
 		// medals by place, so a tie for second leaves no bronze
 		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.SECOND, Tone.PLAIN),
 			board.getDetails().stream().limit(4).map(Line::getTone).collect(Collectors.toList()));
@@ -244,6 +247,7 @@ public class MemberOverviewTest
 			Fixtures.standing("4", "Third", 30), Fixtures.standing("1", "Main One", 20)));
 
 		assertEquals(Arrays.asList(Tone.FIRST, Tone.SECOND, Tone.THIRD, Tone.YOU), board.getDetails().stream().map(Line::getTone).collect(Collectors.toList()));
+		assertTrue(board.getDetails().stream().noneMatch(Line::isApart));
 	}
 
 	@Test

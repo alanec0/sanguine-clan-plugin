@@ -82,6 +82,8 @@ class SanguineClanPanel extends PluginPanel
 	/** The ground behind each of a raid group's tags, which sets them apart from the lines of text under them. */
 	private static final Color TAG = DIM_SANGUINE_RED;
 	private static final int ICON_GAP = 8;
+	/** Added above a line that is set apart from the one before it. */
+	private static final int APART_GAP = 6;
 	/** No boss, raid or skill sprite is wider. */
 	private static final int SPRITE_WIDTH = 25;
 	/** The padding either side of a tab's name. A tab's own 10 is too wide for four tabs, two of them with counts. */
@@ -1365,6 +1367,10 @@ class SanguineClanPanel extends PluginPanel
 		var line = new JLabel();
 		line.setFont(FontManager.getRunescapeSmallFont());
 		line.setForeground(color(detail.getTone()));
+		if (detail.isApart())
+		{
+			line.setBorder(new EmptyBorder(APART_GAP, 0, 0, 0));
+		}
 		var width = sprite == null ? BLOCK_WIDTH : BLOCK_WIDTH - LINE_SPRITE - ICON_GAP;
 		setHtml(line, "<html>" + escaped(detail.getText()) + detail.getAsides().stream()
 			// with spaces that do not break, an aside moves to the next line whole
