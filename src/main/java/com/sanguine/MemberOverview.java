@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -93,6 +94,9 @@ class MemberOverview
 		/** What the panel shows in the line's place until it is clicked; null for a line that is always shown. */
 		@With
 		String summary;
+		/** Set off from the line above by a gap, such as the member's own row under a top ten it is not in. */
+		@With
+		boolean apart;
 
 		Line(String text, Tone tone)
 		{
@@ -101,7 +105,7 @@ class MemberOverview
 
 		Line(String text, Tone tone, Integer sprite, List<Aside> asides)
 		{
-			this(text, tone, sprite, asides, null);
+			this(text, tone, sprite, asides, null, false);
 		}
 
 		static Line plain(String text)
@@ -300,7 +304,7 @@ class MemberOverview
 	List<Post> announcements;
 	/** The member's five newest point changes, newest first; empty when there are none or the API could not say. */
 	List<Post> recentPoints;
-	/** The top of this month's points board under the member's own place on it; null for a token that belongs to no member, or when the API could not say. */
+	/** The top of this month's points board under the member's own place on it, then the member's own row when it is below that top; null for a token that belongs to no member, or when the API could not say. */
 	Post leaderboard;
 	/** Null with no slayer standing; otherwise shown, and disabled with the reason when no task can be requested. */
 	@With
@@ -484,18 +488,21 @@ class MemberOverview
 			return null;
 		}
 		var ranked = monthly.getStandings();
-		var leaders = ranked.stream().limit(LEADERS)
-			.map(standing ->
-			{
-				var place = place(standing.getPoints(), ranked);
-				var tone = place > 3 && id.equals(standing.getDiscordId()) ? Tone.YOU : Line.place(place);
-				return new Line(ordinal(place) + " " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()), tone);
-			})
+		Predicate<ApiMonthlyLeaderboard.Standing> mine = standing -> id.equals(standing.getDiscordId());
+		Function<ApiMonthlyLeaderboard.Standing, Line> row = standing ->
+		{
+			var place = place(standing.getPoints(), ranked);
+			var tone = place > 3 && mine.test(standing) ? Tone.YOU : Line.place(place);
+			return new Line(ordinal(place) + " " + standing.getRsn() + ": " + QuantityFormatter.formatNumber(standing.getPoints()), tone);
+		};
+		var rows = Stream.concat(
+				ranked.stream().limit(LEADERS).map(row),
+				ranked.stream().skip(LEADERS).filter(mine).limit(1).map(standing -> row.apply(standing).withApart(true)))
 			.collect(Collectors.toUnmodifiableList());
-		var title = ranked.stream().filter(standing -> id.equals(standing.getDiscordId())).findFirst()
-			.map(own -> "You are " + ordinal(place(own.getPoints(), ranked)) + " of " + ranked.size() + " in " + monthly.getMonth())
+		var title = ranked.stream().filter(mine).findFirst()
+			.map(standing -> "You are " + ordinal(place(standing.getPoints(), ranked)) + " of " + ranked.size() + " in " + monthly.getMonth())
 			.orElse("No points yet in " + monthly.getMonth());
-		return new Post(title, Tone.PLAIN, null, leaders, null);
+		return new Post(title, Tone.PLAIN, null, rows, null);
 	}
 
 	/** The token owner's record, when it has points. */

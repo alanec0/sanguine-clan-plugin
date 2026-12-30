@@ -49,9 +49,10 @@ you're on the mod team.
   posted since you last closed the panel are marked New.
   Click one to open it in Discord.
 - **History tab:** your last five point changes (how many points or clan points, when, and
-  what each was for), the top ten on this month's points board with your own place on it,
-  and who you've raided with (from the clan's recorded raids; #team-raid-submissions is
-  a click away): their current name, raids together, and the last raid and date.
+  what each was for), the top ten on this month's points board with your own place and
+  points on it, and who you've raided with (from the clan's recorded raids;
+  #team-raid-submissions is a click away): their current name, raids together, and the last
+  raid and date.
 - **Clan raids:** with **Submit clan raids** on, a raid you finish in a party of only clan
   members (Chambers of Xeric, Theatre of Blood, Tombs of Amascut or the Fractured Archive,
   two or more of you) earns the same clan points as `/submitraid`, automatically. If the
