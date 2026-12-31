@@ -40,10 +40,11 @@ you're on the mod team.
 - **Bounties:** every open bounty with the boss, reward, winners left, when it ends, who
   has claimed it and with what, and what counts.
 - **Events:** what the clan is running right now (boss, skill and raid of the week and the
-  votes that pick them, learner raids, a slayer competition, a tile race or bingo) and when
-  each ends, with the icon of the week's boss, skill or raid. A weekly event shows its top 3
-  and your place, from Wise Old Man. Click one to open its page,
-  or a vote to open its poll in Discord.
+  votes that pick them, learner raids and their sign-ups, a slayer competition, a tile race
+  or bingo) and when each ends, with the icon of the week's boss, skill or raid. A weekly
+  event shows its top 3 and your place, from Wise Old Man. A learner event shows how many
+  have signed up. Click one to open its page, or for a vote or a learner event, its post in
+  Discord.
 - **Announcements:** the last few things staff posted in the Discord's announcements and
   events channels, and the bot's results posts, each as its headline and key lines. Ones
   posted since you last closed the panel are marked New.
@@ -64,7 +65,7 @@ you're on the mod team.
   it shows which account had it.
 - **Infoboxes:** one for your task and one for open bounties.
 - **Chat messages:** when a bounty opens or closes, when a raid group opens or yours
-  changes, when an event starts or a vote opens (also one from the
+  changes, when an event starts, a vote opens or sign-ups open (also one from the
   last day that you weren't logged in for), when a new task is free, and when there are new
   announcements, including ones posted while you were logged out. They show in the Clan
   tab, and only you see them.
@@ -217,7 +218,7 @@ screenshot is sent for a raid that set no personal best.
 | Refresh every | 10 minutes | 5 to 240 |
 | Chat notice for bounties | on | When a bounty opens (or is already open when you log in) and when it closes |
 | Chat notice for a free task | on | When a new slayer task becomes free while you're logged in |
-| Chat notice for events | on | When an event starts or a vote opens, or did in the last day |
+| Chat notice for events | on | When an event starts, a vote opens or sign-ups open, or did in the last day |
 | Chat notice for announcements | on | New announcements, including ones posted while you were logged out |
 | Chat notice for raid groups | on | When a raid group opens (or is already open when you log in) and when yours changes |
 | Slayer task infobox | on | |

@@ -414,8 +414,10 @@ class MemberOverview
 		return data.getEvents().stream().map(event ->
 		{
 			var ends = Stream.ofNullable(instant(event.getEndsAt())).map(end -> ends(end, now, zone));
+			var signedUp = Stream.ofNullable(event.getSignedUp()).map(MemberOverview::signedUp);
 			return new Post(event.getTitle(), Tone.PLAIN, Metrics.sprite(event.getMetric()),
-				Stream.concat(ends, standings(event.getStandings())).collect(Collectors.toUnmodifiableList()), event.getUrl());
+				Stream.of(ends, signedUp, standings(event.getStandings())).flatMap(Function.identity()).collect(Collectors.toUnmodifiableList()),
+				event.getUrl());
 		}).collect(Collectors.toUnmodifiableList());
 	}
 
@@ -423,6 +425,12 @@ class MemberOverview
 	private static Line ends(Instant end, Instant now, ZoneId zone)
 	{
 		return new Line("Ends " + until(end, now, zone), end.isAfter(now) && end.isBefore(now.plus(Duration.ofDays(1))) ? Tone.SOON : Tone.PLAIN);
+	}
+
+	/** How many members have signed up for a learner event. */
+	private static Line signedUp(int members)
+	{
+		return Line.plain(members == 0 ? "No sign-ups yet" : QuantityFormatter.formatNumber(members) + " signed up");
 	}
 
 	/** A competition gain with its unit; a score, or a unit the plugin does not know, has none. */

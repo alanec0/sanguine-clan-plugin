@@ -123,7 +123,7 @@ public interface SanguineClanConfig extends Config
 	@ConfigItem(
 		keyName = "eventNotice",
 		name = "Chat notice for events",
-		description = "Chat message when a clan event starts or a vote opens (or did in the last day)",
+		description = "Chat message when a clan event starts, a vote opens or sign-ups open (or did in the last day)",
 		section = memberSection,
 		position = 2
 	)
