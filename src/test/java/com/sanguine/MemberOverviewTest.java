@@ -306,6 +306,21 @@ public class MemberOverviewTest
 	}
 
 	@Test
+	public void aLearnerEventShowsHowManyHaveSignedUp()
+	{
+		var signUps = Fixtures.with(Fixtures.event("Raid learner event sign-ups", null, null, null), "signedUp", 12);
+		var nobodyYet = Fixtures.with(Fixtures.event("Raid learner event sign-ups", null, null, null), "signedUp", 0);
+		// no count: an event that takes no sign-ups, or an older API
+		var weekly = Fixtures.event("Boss of the Week: Vorkath", "vorkath", null, null);
+
+		var events = withNews(Arrays.asList(signUps, nobodyYet, weekly), null).getEvents();
+
+		assertEquals(Collections.singletonList("12 signed up"), events.get(0).texts());
+		assertEquals(Collections.singletonList("No sign-ups yet"), events.get(1).texts());
+		assertEquals(Collections.emptyList(), events.get(2).texts());
+	}
+
+	@Test
 	public void anEhbCompetitionShowsItsDecimalsAndAnUnknownUnitIsLeftOff()
 	{
 		var ehb = Fixtures.with(Fixtures.event("Efficient Hours", "ehb", null, null),

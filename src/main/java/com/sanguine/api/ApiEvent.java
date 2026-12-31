@@ -42,4 +42,6 @@ public class ApiEvent
 	String url;
 	/** Null when the event has no competition, or the API could not read it. */
 	Standings standings;
+	/** How many members have signed up; null for an event that takes no sign-ups. */
+	Integer signedUp;
 }
